@@ -53,7 +53,7 @@ import {
   setGroupBackground,
   setGroupTheme,
 } from "./groups.js";
-import { growGridToFit, parseCustomColumns, parseGrid, tile } from "./layouts.js";
+import { growGridToFit, parseCustomColumns, parseGrid, readableArea, tile } from "./layouts.js";
 import {
   activeSessionUuids,
   isClaudeCommand,
@@ -1000,6 +1000,26 @@ export async function run(argv: string[]): Promise<void> {
       }
     });
 
+  program
+    .command("max-width [px]")
+    .description(
+      'Widest column arrange, organize and place will make. A lone pane gets this width, centred, instead of the whole display. "off" fills the display.',
+    )
+    .action(async (px: string | undefined) => {
+      const state = await loadState();
+      ensurePolicy(state);
+      if (px !== undefined) {
+        const value = px === "off" ? 0 : Number(px);
+        if (!Number.isInteger(value) || (value !== 0 && (value < 320 || value > 8000))) {
+          throw new Error('max-width must be "off" or a whole number of points between 320 and 8000');
+        }
+        state.layout!.maxPaneWidth = value;
+        await saveState(state);
+      }
+      const width = state.layout!.maxPaneWidth ?? 0;
+      console.log(width > 0 ? `max column width = ${width}` : "max column width = off (columns fill the display)");
+    });
+
   // ── contrast ─────────────────────────────────────────────────────
   program
     .command("contrast [ratio]")
@@ -1134,6 +1154,25 @@ export async function run(argv: string[]): Promise<void> {
       });
     });
 
+  // ── unpin ─────────────────────────────────────────────────────────
+  program
+    .command("unpin <repo>")
+    .description(
+      "Remove a repo's screen tie and grid pin, so arrange places it like any other repo. Moves nothing.",
+    )
+    .action(async (repoArg: string) => {
+      const state = await loadState();
+      ensurePolicy(state);
+      const pinned = state.placement!.filter((r) => r.repo !== "*");
+      if (!pinned.some((r) => r.repo === repoArg)) {
+        const names = pinned.map((r) => r.repo).sort().join(", ");
+        throw new Error(`"${repoArg}" has no screen tie. Pinned: ${names || "none"}`);
+      }
+      state.placement = state.placement!.filter((r) => r.repo !== repoArg);
+      await saveState(state);
+      console.log(`unpinned ${repoArg}; the next arrange places it with the rest`);
+    });
+
   // ── place (imperative override, recorded as policy) ──────────────
   program
     .command("place <repo> <grid>")
@@ -1187,7 +1226,7 @@ export async function run(argv: string[]): Promise<void> {
       ];
 
       const g = grid ?? autoGrid(panes.length, target.rect.width, state.layout!.minPaneWidth);
-      const rects = tile(target.rect, g);
+      const rects = tile(readableArea(target.rect, g.cols, state.layout!.maxPaneWidth ?? 0), g);
       const plans = panes.map((p, i) => ({ ttyPath: p.ttyPath, rect: rects[i]!, label: p.repo }));
       await ghostty.activate();
       const { placed, stranded } = await ghostty.setWindowBounds(plans);
@@ -1253,6 +1292,15 @@ export async function run(argv: string[]): Promise<void> {
           subtitle: pins.length > 0 ? pins.join(", ") : "all repos on main",
           arg: `arrange ${name}`,
           match: `arrange ${name} ${rules.map((r) => r.repo).join(" ")}`,
+        });
+      }
+      for (const rule of state.placement!.filter((r) => r.repo !== "*")) {
+        items.push({
+          uid: `unpin-${rule.repo}`,
+          title: `Unpin ${rule.repo}`,
+          subtitle: "release its screen tie and grid; the next arrange places it with the rest",
+          arg: `unpin ${rule.repo}`,
+          match: `unpin ${rule.repo} release screen tie`,
         });
       }
       for (const [repo, n] of [...byRepo.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
@@ -1958,7 +2006,7 @@ async function runOrganize(override?: OrganizeOverride): Promise<void> {
       (pinned && panes.length <= pinned.cols * pinned.rows
         ? pinned
         : autoGrid(panes.length, screen.rect.width, state.layout!.minPaneWidth));
-    const rects = tile(screen.rect, grid);
+    const rects = tile(readableArea(screen.rect, grid.cols, state.layout!.maxPaneWidth ?? 0), grid);
     panes.forEach((p, i) => {
       plans.push({ ttyPath: p.ttyPath, rect: rects[i]!, label: repoByTty.get(p.ttyPath)! });
     });
@@ -2076,6 +2124,7 @@ async function runArrange(state: SeanceState, opts: ArrangeOptions): Promise<voi
   const budget: PaneBudget = {
     minPaneWidth: state.layout!.minPaneWidth,
     minPaneHeight: state.layout!.minPaneHeight ?? 256,
+    maxPaneWidth: state.layout!.maxPaneWidth ?? 0,
   };
 
   const { live } = await perceiveWorld();
@@ -2312,7 +2361,11 @@ async function saveArrangement(
   ];
   state.arrangements = { ...(state.arrangements ?? {}), [name]: rules };
   await saveState(state);
-  const desc = [...roleByRepo.entries()].map(([repo, role]) => `${repo}→${role}`).join(", ");
+  const where = (repo: string): string => {
+    const key = displayByRepo.get(repo)!;
+    return roleOf.get(key) ?? `display ${screens.findIndex((s) => s.key === key)}`;
+  };
+  const desc = [...roleByRepo.keys()].map((repo) => `${repo}→${where(repo)}`).join(", ");
   console.log(`saved arrangement "${name}": ${desc || "no resolvable panes"}`);
 }
 

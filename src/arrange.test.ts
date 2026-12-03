@@ -11,6 +11,7 @@ import {
 import type { PaneBudget, FamilyRequest, FamilyCount } from "./arrange.js";
 import type { PlacementRule, PolicyScreen, Role } from "./policy.js";
 import type { Rect } from "./types.js";
+import { MIN_PANE_HEIGHT, MIN_PANE_WIDTH } from "./state.js";
 
 const BUDGET: PaneBudget = { minPaneWidth: 384, minPaneHeight: 256 };
 
@@ -50,6 +51,19 @@ describe("columnsFirst", () => {
     expect(columnsFirst(LAPTOP, 8, BUDGET)).toEqual({ cols: 4, rows: 2 });
     expect(columnsFirst(LAPTOP, 9, BUDGET)).toEqual({ cols: 3, rows: 3 });
     expect(columnsFirst(EXT, 6, BUDGET)).toEqual({ cols: 3, rows: 2 });
+  });
+
+  it("keeps six panes on a 1920px display as tall columns at the default floor", () => {
+    const DEFAULT: PaneBudget = { minPaneWidth: MIN_PANE_WIDTH, minPaneHeight: MIN_PANE_HEIGHT };
+    expect(columnsFirst(EXT, 6, DEFAULT)).toEqual({ cols: 6, rows: 1 });
+    expect(columnsFirst(LAPTOP, 5, DEFAULT)).toEqual({ cols: 5, rows: 1 });
+    expect(columnsFirst(EXT, 7, DEFAULT)).toEqual({ cols: 4, rows: 2 });
+  });
+
+  it("does not stretch a lone pane across the whole display", () => {
+    const layout = layoutScreen(EXT, [{ repo: "zephyr", count: 1 }], { ...BUDGET, maxPaneWidth: 960 });
+    expect(layout.families[0]!.cells[0]!.width).toBe(960);
+    expect(layout.families[0]!.cells[0]!.x).toBe(480);
   });
 
   it("never makes a column narrower than the floor", () => {

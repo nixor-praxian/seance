@@ -407,6 +407,46 @@ describe("seance CLI (black-box, SEANCE_HOME isolated)", () => {
     });
   });
 
+  const PINNED = {
+    placement: [
+      { repo: "zephyr", role: "external.left", display: "UUID-A", grid: { cols: 1, rows: 4 } },
+      { repo: "mercury", role: "main" },
+      { repo: "*", role: "main" },
+    ],
+  };
+
+  it("unpin removes a repo's screen tie and keeps the others", async () => {
+    await withSeanceDir(async (dir) => {
+      await writeState(dir, PINNED);
+      const r = await runSeance(["unpin", "zephyr"], dir);
+      expect(r.exitCode).toBe(0);
+      const state = JSON.parse(await fs.readFile(join(dir, "state.json"), "utf8")) as {
+        placement: Array<{ repo: string }>;
+      };
+      expect(state.placement.map((p) => p.repo)).toEqual(["mercury", "*"]);
+    });
+  });
+
+  it("unpin names the pinned repos when the repo has no tie", async () => {
+    await withSeanceDir(async (dir) => {
+      await writeState(dir, PINNED);
+      const r = await runSeance(["unpin", "nope"], dir);
+      expect(r.exitCode).not.toBe(0);
+      expect(r.stderr).toContain("mercury, zephyr");
+    });
+  });
+
+  it("json query offers to unpin each pinned repo", async () => {
+    await withSeanceDir(async (dir) => {
+      await writeState(dir, PINNED);
+      const r = await runSeance(["json", "query", "unpin"], dir);
+      const args = (JSON.parse(r.stdout) as { items: Array<{ arg: string }> }).items.map(
+        (i) => i.arg,
+      );
+      expect(args).toEqual(expect.arrayContaining(["unpin zephyr", "unpin mercury"]));
+    });
+  });
+
   it("json query turns \"arrange save X\" into the --save invocation", async () => {
     await withSeanceDir(async (dir) => {
       const r = await runSeance(["json", "query", "arrange save weekend"], dir);

@@ -95,7 +95,7 @@ export interface SeanceState {
    * A role is policy (recomputed from live geometry), not a binding.
    */
   autoPlacement?: Record<string, string>;
-  layout?: { minPaneWidth: number; minPaneHeight?: number };
+  layout?: { minPaneWidth: number; minPaneHeight?: number; maxPaneWidth?: number };
   /** Saved workspace recipes (Phase 4): repo/cwd/resume-uuid sets, no window refs. */
   sessions?: Record<string, import("./sessions.js").SessionSnapshot>;
   /** Last group that was used / arranged / themed. Drives default-group lookups. */

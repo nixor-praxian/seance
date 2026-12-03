@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   sizeTook,
   backoffSize,
+  readableArea,
   growGridToFit,
   parseGrid,
   parseCustomColumns,
@@ -14,6 +15,29 @@ import {
 import type { Rect } from "./types.js";
 
 const screen: Rect = { x: 0, y: 0, width: 1000, height: 800 };
+
+describe("readableArea", () => {
+  const EXT = { x: 0, y: 0, width: 1920, height: 1050 };
+
+  it("centres a lone pane at the readable width instead of filling the display", () => {
+    expect(readableArea(EXT, 1, 960)).toEqual({ x: 480, y: 0, width: 960, height: 1050 });
+    expect(readableArea({ x: 0, y: 33, width: 1728, height: 1044 }, 1, 960)).toEqual({
+      x: 384,
+      y: 33,
+      width: 960,
+      height: 1044,
+    });
+  });
+
+  it("leaves the display alone once the columns are no wider than the cap", () => {
+    expect(readableArea(EXT, 2, 960)).toEqual(EXT);
+    expect(readableArea(EXT, 6, 960)).toEqual(EXT);
+  });
+
+  it("does nothing when the cap is off", () => {
+    expect(readableArea(EXT, 1, 0)).toEqual(EXT);
+  });
+});
 
 describe("backoffSize", () => {
   it("asks for the cell minus a growing multiple of a small overshoot", () => {

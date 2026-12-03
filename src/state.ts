@@ -69,6 +69,10 @@ export async function loadState(): Promise<SeanceState> {
  * machine this was found on.
  */
 export const MIN_PANE_HEIGHT = 440;
+export const MIN_PANE_WIDTH = 320;
+/** About 118 text columns at the default font (8.1px a column, measured). */
+export const MAX_PANE_WIDTH = 960;
+const OLD_DEFAULT_MIN_PANE_WIDTH = 384;
 
 export function ensurePolicy(state: SeanceState): void {
   if (!state.identity) {
@@ -83,8 +87,13 @@ export function ensurePolicy(state: SeanceState): void {
     state.identity = identity;
   }
   state.placement ??= [{ repo: "*", role: "main" }];
-  state.layout ??= { minPaneWidth: 384, minPaneHeight: MIN_PANE_HEIGHT };
+  state.layout ??= { minPaneWidth: MIN_PANE_WIDTH, minPaneHeight: MIN_PANE_HEIGHT };
+  // At 384 six panes on a 1920px display wrapped into a 3x2 of short, wide
+  // panes, and tall columns read better. The old default was written into
+  // state on first load, so it is indistinguishable from a choice: move it.
+  if (state.layout.minPaneWidth === OLD_DEFAULT_MIN_PANE_WIDTH) state.layout.minPaneWidth = MIN_PANE_WIDTH;
   state.layout.minPaneHeight ??= MIN_PANE_HEIGHT;
+  state.layout.maxPaneWidth ??= MAX_PANE_WIDTH;
   // 256 was fiction: Ghostty snaps a window to whole character cells and will
   // not go below roughly 420px for a default-sized font, so a 360px cell simply
   // produced a 422px window that overlapped its neighbour — and, at the bottom

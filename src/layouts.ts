@@ -43,6 +43,17 @@ export function parseGrid(input: string): GridSpec {
  * resizing; it used to be half the cell, which is how columns came out at
  * exactly half their width.
  */
+/**
+ * The part of a display a grid should fill. Columns wider than `maxPaneWidth`
+ * are capped and the block centred, so one pane on a wide display gets a
+ * readable column rather than the whole screen. 0 means no cap.
+ */
+export function readableArea(rect: Rect, cols: number, maxPaneWidth: number): Rect {
+  if (maxPaneWidth <= 0 || rect.width / cols <= maxPaneWidth) return rect;
+  const width = cols * maxPaneWidth;
+  return { ...rect, x: rect.x + Math.round((rect.width - width) / 2), width };
+}
+
 export function backoffSize(want: number, over: number, k: number): number {
   return over > 1 ? Math.max(want - k * over, Math.round(want * 0.8)) : want;
 }

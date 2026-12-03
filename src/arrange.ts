@@ -1,10 +1,13 @@
 import type { Rect, GridSpec } from "./types.js";
 import type { PlacementRule, PolicyScreen, Role } from "./policy.js";
 import { ruleScreen } from "./policy.js";
+import { readableArea } from "./layouts.js";
 
 export interface PaneBudget {
   minPaneWidth: number;
   minPaneHeight: number;
+  /** Widest a column may be; 0 or absent fills the display. */
+  maxPaneWidth?: number;
 }
 
 export interface FamilyRequest {
@@ -105,7 +108,7 @@ export function layoutScreen(
   const grid = pin
     ? { cols: Math.min(pin.cols, total), rows: Math.ceil(total / Math.min(pin.cols, total)) }
     : columnsFirst(screen, total, budget);
-  const cells = tileFill(screen, grid, total);
+  const cells = tileFill(readableArea(screen, grid.cols, budget.maxPaneWidth ?? 0), grid, total);
   let at = 0;
   return {
     grid,

@@ -3,6 +3,29 @@
 Everything that's changed in seance, newest first. The long version of each
 release lives in [`docs/releases/`](docs/releases/).
 
+## 2.4.0 (3 Dec 2026)
+
+Panes default to tall, readable columns, and a repo's screen tie can be
+removed.
+
+- Six panes on a 1920px display are now six columns, not a 3x2 of short,
+  wide panes. A second row starts only once a column would be narrower than
+  320px (was 384). If you never changed `seance min-width`, you get the new
+  default automatically.
+- Columns stop at 960px, about 118 text columns at the default font. A lone
+  pane gets a centred column instead of the whole display. Change it with
+  `seance max-width <px>`, or `seance max-width off` to fill as before.
+- New `seance unpin <repo>`, and `s unpin` in Alfred: drops a repo's screen
+  tie and grid so `arrange` places it with the rest. Before, nothing removed
+  a tie, and a tied repo could keep a whole display to itself.
+- `arrange --save` names displays beyond main, left and right as `display
+  <n>` instead of calling them `main`. What it saved was already right; only
+  the message was wrong.
+
+**Action:** restart the watcher, then run `seance arrange`.
+
+[Full notes](docs/releases/2.4.0.md)
+
 ## 2.3.7 (3 Dec 2026)
 
 Tiled panes no longer come out at half their column's width.

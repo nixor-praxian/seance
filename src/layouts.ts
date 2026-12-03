@@ -36,6 +36,17 @@ export function parseGrid(input: string): GridSpec {
  * the raw request in the Alfred palette produces an item whose only effect is a
  * non-zero exit — which Alfred renders as nothing at all.
  */
+/**
+ * The size to ask for on the k-th retry after Ghostty snapped a window `over`
+ * pixels past its cell. A real cell snap overshoots by under a cell, so the
+ * floor only bites when the overshoot was measured before Ghostty finished
+ * resizing; it used to be half the cell, which is how columns came out at
+ * exactly half their width.
+ */
+export function backoffSize(want: number, over: number, k: number): number {
+  return over > 1 ? Math.max(want - k * over, Math.round(want * 0.8)) : want;
+}
+
 export function growGridToFit(grid: GridSpec, count: number): GridSpec {
   if (grid.cols * grid.rows >= count) return grid;
   return grid.cols >= grid.rows

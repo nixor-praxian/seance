@@ -3,6 +3,22 @@
 Everything that's changed in seance, newest first. The long version of each
 release lives in [`docs/releases/`](docs/releases/).
 
+## 2.3.7 (3 Dec 2026)
+
+Tiled panes no longer come out at half their column's width.
+
+- When Ghostty rounded a window a little past its cell, seance asked for a
+  smaller size. It measured that overshoot before Ghostty had finished
+  resizing, so it often saw the window's old size, backed off too far and
+  left the pane at exactly half its column with an empty strip beside it.
+- seance now waits for the resize to finish before measuring, and a retry
+  never shrinks a window by more than a fifth.
+
+**Action:** restart the watcher (`launchctl kickstart -k
+gui/$(id -u)/com.seance.watcher`), then run `seance arrange` to re-tile.
+
+[Full notes](docs/releases/2.3.7.md)
+
 ## 2.3.6 (26 Nov 2026)
 
 The watcher no longer slowly exhausts WindowServer.

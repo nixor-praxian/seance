@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   sizeTook,
+  backoffSize,
   growGridToFit,
   parseGrid,
   parseCustomColumns,
@@ -13,6 +14,23 @@ import {
 import type { Rect } from "./types.js";
 
 const screen: Rect = { x: 0, y: 0, width: 1000, height: 800 };
+
+describe("backoffSize", () => {
+  it("asks for the cell minus a growing multiple of a small overshoot", () => {
+    expect(backoffSize(480, 9, 1)).toBe(471);
+    expect(backoffSize(480, 9, 3)).toBe(453);
+  });
+
+  it("leaves a size that did not overshoot alone", () => {
+    expect(backoffSize(480, 0, 3)).toBe(480);
+    expect(backoffSize(480, 1, 3)).toBe(480);
+  });
+
+  it("never halves a column when the overshoot came from a stale read", () => {
+    expect(backoffSize(480, 520, 1)).toBe(384);
+    expect(backoffSize(384, 616, 3)).toBe(307);
+  });
+});
 
 describe("growGridToFit", () => {
   it("leaves a grid that already holds the panes alone", () => {

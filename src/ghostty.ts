@@ -5,7 +5,7 @@ import { basename, dirname, join } from "node:path";
 import { homedir } from "node:os";
 import { selectPaneProcesses, worktreeMainRoot, type PaneProcess } from "./policy.js";
 import type { Rect, WindowRef } from "./types.js";
-import { cocoaFramesToAx, excludeMenuBars, sizeTook, type CocoaRect } from "./layouts.js";
+import { backoffSize, cocoaFramesToAx, excludeMenuBars, sizeTook, type CocoaRect } from "./layouts.js";
 import type { ThemePalette } from "./themes.js";
 import type { Appearance } from "./themes.js";
 
@@ -440,12 +440,34 @@ export async function setWindowBounds(
         );
         await new Promise((r) => setTimeout(r, 300));
       };
+      const readSettled = async (list: WindowDrift[]): Promise<void> => {
+        await new Promise((r) => setTimeout(r, 1000));
+        await rebrand();
+        const raw = await osascript(
+          `tell application "System Events"\n  tell process "${GHOSTTY_APP_NAME}"\n  set ok to ""\n` +
+            list
+              .map(
+                (d, i) =>
+                  `try\n  set z to size of ${ref(d)}\n  set ok to ok & "${i}:" & (item 1 of z as string) & "," & (item 2 of z as string) & " "\nend try`,
+              )
+              .join("\n") +
+            `\n  return ok\n  end tell\nend tell`,
+        ).catch(() => "");
+        for (const token of raw.split(/\s+/).filter((t) => t.length > 0)) {
+          const [i, size] = token.split(":");
+          const [w, h] = (size ?? "").split(",").map(Number);
+          const d = list[Number(i)];
+          if (d && w !== undefined && h !== undefined) d.got = { ...d.got, width: w, height: h };
+        }
+      };
+      // The size read back in the same script as the set is often the window's
+      // size from before Ghostty finished resizing. Backing off from that
+      // overshoot shrank columns to half their width, so measure once settled.
+      await readSettled(drift);
       // Ghostty's snap steps are uneven (measured on one pane: 500, 510 and 515
       // take, 520 to 535 all come back as 540), so one step back is not always
       // enough. Back off by a growing multiple of the overshoot.
       const overshoot = new Map(drift.map((d) => [d.ttyPath, { w: d.got.width - d.want.width, h: d.got.height - d.want.height }]));
-      const shrink = (want: number, over: number, k: number): number =>
-        over > 1 ? Math.max(want - k * over, Math.round(want / 2)) : want;
       for (let k = 1; k <= 3; k++) {
         const pending = drift.filter((d) => d.got.width > d.want.width + 1 || d.got.height > d.want.height + 1);
         if (pending.length === 0) break;
@@ -455,29 +477,12 @@ export async function setWindowBounds(
             pending
               .map((d) => {
                 const o = overshoot.get(d.ttyPath)!;
-                return `try\n  set w to ${ref(d)}\n  set size of w to {${shrink(d.want.width, o.w, k)}, ${shrink(d.want.height, o.h, k)}}\nend try`;
+                return `try\n  set w to ${ref(d)}\n  set size of w to {${backoffSize(d.want.width, o.w, k)}, ${backoffSize(d.want.height, o.h, k)}}\nend try`;
               })
               .join("\n") +
             `\n  end tell\nend tell`,
         ).catch(() => undefined);
-        await new Promise((r) => setTimeout(r, 1000));
-        await rebrand();
-        const settledRaw = await osascript(
-          `tell application "System Events"\n  tell process "${GHOSTTY_APP_NAME}"\n  set ok to ""\n` +
-            pending
-              .map(
-                (d, i) =>
-                  `try\n  set z to size of ${ref(d)}\n  set ok to ok & "${i}:" & (item 1 of z as string) & "," & (item 2 of z as string) & " "\nend try`,
-              )
-              .join("\n") +
-            `\n  return ok\n  end tell\nend tell`,
-        ).catch(() => "");
-        for (const token of settledRaw.split(/\s+/).filter((t) => t.length > 0)) {
-          const [i, size] = token.split(":");
-          const [w, h] = (size ?? "").split(",").map(Number);
-          const d = pending[Number(i)];
-          if (d && w !== undefined && h !== undefined) d.got = { ...d.got, width: w, height: h };
-        }
+        await readSettled(pending);
       }
       const grown = drift.filter((d) => d.got.width > d.want.width + 1 || d.got.height > d.want.height + 1);
       drift.splice(0, drift.length, ...grown);

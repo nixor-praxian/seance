@@ -7,6 +7,8 @@ import {
   displayCapacity,
   screenKeyForRect,
   assignFamilies,
+  rememberSetup,
+  retileScope,
 } from "./arrange.js";
 import type { PaneBudget, FamilyRequest, FamilyCount } from "./arrange.js";
 import type { PlacementRule, PolicyScreen, Role } from "./policy.js";
@@ -291,6 +293,18 @@ describe("assignFamilies", () => {
     { repo: "*", role: "main" },
   ];
 
+  it("treats a tie to a disconnected display as no tie, instead of handing it a stand-in", () => {
+    const families = counts(["mercury", 1], ["maple", 4]);
+    const connected: PlacementRule[] = [{ repo: "mercury", role: "external.left", display: "l" }];
+    const gone: PlacementRule[] = [{ repo: "mercury", role: "external.left", display: "GONE" }];
+    const screens = [main, left, right];
+    const tied = assignFamilies(families, connected, {}, roles, BUDGET, screens).byScreen;
+    expect(tied.get("l")!.repos).toEqual(["mercury"]);
+    const free = assignFamilies(families, gone, {}, roles, BUDGET, screens).byScreen;
+    const holder = [...free.entries()].find(([, v]) => v.repos.includes("maple"))![0];
+    expect(holder).toBe("l");
+  });
+
   it("honours explicit pins and balances the rest by fill ratio", () => {
     const { byScreen } = assignFamilies(LIVE_RIG, PINS, {}, roles, BUDGET);
     expect(byScreen.get("l")!.repos).toEqual(["mercury", "zephyr", "seance"]);
@@ -491,5 +505,53 @@ describe("assignFamilies", () => {
     const snapshot = JSON.stringify({ families, rules, auto });
     assignFamilies(families, rules, auto, roles, BUDGET);
     expect(JSON.stringify({ families, rules, auto })).toBe(snapshot);
+  });
+});
+
+describe("rememberSetup", () => {
+  it("stores a placement per setup and keeps the most recent sixteen", () => {
+    let store: Record<string, Record<string, string>> = {};
+    for (let i = 0; i < 18; i++) store = rememberSetup(store, `sig${i}`, { zephyr: `d${i}` });
+    expect(Object.keys(store)).toHaveLength(16);
+    expect(store.sig0).toBeUndefined();
+    expect(store.sig17).toEqual({ zephyr: "d17" });
+  });
+
+  it("moves a setup seen again to the most recent end", () => {
+    let store = rememberSetup({}, "a", { zephyr: "x" });
+    store = rememberSetup(store, "b", { zephyr: "y" });
+    store = rememberSetup(store, "a", { zephyr: "z" });
+    expect(Object.keys(store)).toEqual(["b", "a"]);
+    expect(store.a).toEqual({ zephyr: "z" });
+  });
+});
+
+describe("retileScope", () => {
+  const byScreen = new Map([
+    ["l", { role: "external.left", repos: ["zephyr", "maple"] }],
+    ["r", { role: "external.right", repos: ["mercury"] }],
+  ]);
+
+  it("re-tiles only the display that receives the new pane", () => {
+    const prev = { zephyr: "external.left", maple: "external.left", mercury: "external.right" };
+    expect(retileScope(prev, prev, new Set(["zephyr"]), byScreen)).toEqual(new Set(["l"]));
+  });
+
+  it("places a brand-new repo without touching the others", () => {
+    const prev = { zephyr: "external.left", mercury: "external.right" };
+    const next = { ...prev, maple: "external.left" };
+    expect(retileScope(prev, next, new Set(["maple"]), byScreen)).toEqual(new Set(["l"]));
+  });
+
+  it("refuses when placing the pane would move another repo", () => {
+    const prev = { zephyr: "external.left", maple: "external.right", mercury: "external.right" };
+    const next = { zephyr: "external.left", maple: "external.left", mercury: "external.right" };
+    expect(retileScope(prev, next, new Set(["zephyr"]), byScreen)).toBeUndefined();
+  });
+
+  it("refuses when an open repo was never placed", () => {
+    const prev = { zephyr: "external.left" };
+    const next = { zephyr: "external.left", maple: "external.left", mercury: "external.right" };
+    expect(retileScope(prev, next, new Set(["zephyr"]), byScreen)).toBeUndefined();
   });
 });

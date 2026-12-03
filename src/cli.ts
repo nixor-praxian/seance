@@ -32,6 +32,8 @@ import {
   assignFamilies,
   layoutScreen,
   pinHome,
+  rememberSetup,
+  retileScope,
   screenKeyForRect,
   type FamilyRequest,
   type PaneBudget,
@@ -2107,6 +2109,12 @@ interface ArrangeOptions {
   save?: string;
   /** Tile each display's panes where they are instead of redistributing. */
   inPlace?: boolean;
+  /**
+   * The watcher's mode: these ttys are panes that just opened. Only the
+   * displays they join are re-tiled, nothing happens if that would move any
+   * other repo, and keyboard focus goes back where it was.
+   */
+  newPanes?: Set<string>;
 }
 
 /**
@@ -2180,18 +2188,32 @@ async function runArrange(state: SeanceState, opts: ArrangeOptions): Promise<voi
     }
   } else {
     const families = orderFamilies(active, rules);
+    const setup = signatureOf(screens);
+    const prev = state.setupPlacement?.[setup] ?? state.autoPlacement ?? {};
     const assigned = assignFamilies(
       families.map((f) => ({ repo: f.repo, count: f.panes.length })),
       rules,
-      state.autoPlacement ?? {},
+      prev,
       roles,
       budget,
       policyScreens,
     );
+    let scope: Set<string> | undefined;
+    if (opts.newPanes) {
+      const newRepos = new Set(active.filter((p) => opts.newPanes!.has(p.ttyPath)).map((p) => p.repo));
+      if (newRepos.size === 0) return;
+      scope = retileScope(prev, assigned.autoPlacement, newRepos, assigned.byScreen);
+      if (!scope) {
+        console.log(`watch: new pane for ${[...newRepos].join(", ")} not placed: it would move other repos (seance arrange to re-tile)`);
+        return;
+      }
+    }
     state.autoPlacement = assigned.autoPlacement;
+    state.setupPlacement = rememberSetup(state.setupPlacement ?? {}, setup, assigned.autoPlacement);
     notes = assigned.notes;
     const byRepo = new Map(families.map((f) => [f.repo, f]));
     for (const [key, { role, repos: reposOn }] of assigned.byScreen) {
+      if (scope && !scope.has(key)) continue;
       layoutPlan.set(key, { label: role, families: reposOn.map((repo) => byRepo.get(repo)!) });
     }
   }
@@ -2223,8 +2245,11 @@ async function runArrange(state: SeanceState, opts: ArrangeOptions): Promise<voi
     );
   }
 
+  if (opts.newPanes && plans.length === 0) return;
+  const focused = opts.newPanes ? await ghostty.focusedTerminalId() : undefined;
   await ghostty.activate();
   const { placed, stranded, drift, undersized } = await ghostty.setWindowBounds(plans);
+  if (focused) await ghostty.focusTerminal(focused);
 
   const { painted, appearance } = await paintAll(state, live);
   await saveState(state);
@@ -2233,7 +2258,9 @@ async function runArrange(state: SeanceState, opts: ArrangeOptions): Promise<voi
     console.log(`theme ${c.reason === "new" ? "assigned" : "reassigned"}: ${c.repo} → ${c.pair}`);
   }
   console.log(
-    `arranged ${placed.length}/${active.length} pane(s), painted ${painted} (${appearance})${opts.name !== undefined ? ` — arrangement "${opts.name}"` : ""}`,
+    opts.newPanes
+      ? `watch: placed a new pane, re-tiled ${placed.length}/${plans.length} pane(s) on its display`
+      : `arranged ${placed.length}/${active.length} pane(s), painted ${painted} (${appearance})${opts.name !== undefined ? ` — arrangement "${opts.name}"` : ""}`,
   );
   for (const line of summary) console.log(line);
   reportDrift(drift);
@@ -2401,7 +2428,10 @@ const DISPLAY_SETTLE_TIMEOUT_MS = 30000;
  * indistinguishable here from plugging a display in.
  */
 async function screenSignature(): Promise<string> {
-  const screens = await ghostty.listScreens();
+  return signatureOf(await ghostty.listScreens());
+}
+
+function signatureOf(screens: ghostty.ScreenInfo[]): string {
   return screens
     .map((s) => {
       const id = s.uuid || `id${s.displayId}`;
@@ -2471,8 +2501,18 @@ async function rememberDisplaySet(sig: string): Promise<void> {
   await saveState(fresh);
 }
 
+/**
+ * How long a new pane's repo must hold still before the watcher places it.
+ * The repo comes from the shell's cwd, so a pane opened in ~ and then cd'd
+ * into a repo reads as `home` first.
+ */
+const NEW_PANE_SETTLE_MS = 5000;
+
 async function watchLoop(intervalMs: number): Promise<void> {
   const paintedSig = new Map<string, string>();
+  const settledTtys = new Set<string>();
+  const pendingPanes = new Map<string, { repo: string; since: number }>();
+  let primed = false;
   const paletteCache = new Map<string, ThemePalette>();
   let screensSig = "";
   let lastDisplayCheck = 0;
@@ -2529,6 +2569,30 @@ async function watchLoop(intervalMs: number): Promise<void> {
       const liveTtys = new Set(live.map((p) => p.ttyPath));
       for (const known of [...paintedSig.keys()]) {
         if (!liveTtys.has(known)) paintedSig.delete(known);
+      }
+
+      // Panes already open when the watcher starts are the user's layout, not
+      // new arrivals. Event-driven: runArrange's osascript runs only when a
+      // pane has opened (invariant 10).
+      const now = Date.now();
+      if (!primed) {
+        for (const p of live) settledTtys.add(p.ttyPath);
+        primed = true;
+      }
+      for (const t of [...settledTtys]) if (!liveTtys.has(t)) settledTtys.delete(t);
+      for (const t of [...pendingPanes.keys()]) if (!liveTtys.has(t)) pendingPanes.delete(t);
+      for (const p of live) {
+        if (settledTtys.has(p.ttyPath)) continue;
+        const seen = pendingPanes.get(p.ttyPath);
+        if (!seen || seen.repo !== p.repo) pendingPanes.set(p.ttyPath, { repo: p.repo, since: now });
+      }
+      const ready = [...pendingPanes].filter(([, v]) => now - v.since >= NEW_PANE_SETTLE_MS).map(([t]) => t);
+      if (ready.length > 0) {
+        for (const t of ready) {
+          pendingPanes.delete(t);
+          settledTtys.add(t);
+        }
+        if ((state.reflowMode ?? "new") !== "off") await runArrange(state, { newPanes: new Set(ready) });
       }
 
       // Rolling auto-snapshot, so restore works even if the user never typed

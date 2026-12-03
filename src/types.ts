@@ -95,6 +95,12 @@ export interface SeanceState {
    * A role is policy (recomputed from live geometry), not a binding.
    */
   autoPlacement?: Record<string, string>;
+  /**
+   * `autoPlacement` remembered per display setup, keyed by the screen
+   * signature (each display's UUID and full frame). Going back to a setup
+   * starts from its own memory; an unseen setup starts from `autoPlacement`.
+   */
+  setupPlacement?: Record<string, Record<string, string>>;
   layout?: { minPaneWidth: number; minPaneHeight?: number; maxPaneWidth?: number };
   /** Saved workspace recipes (Phase 4): repo/cwd/resume-uuid sets, no window refs. */
   sessions?: Record<string, import("./sessions.js").SessionSnapshot>;

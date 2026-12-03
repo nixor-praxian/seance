@@ -3,6 +3,29 @@
 Everything that's changed in seance, newest first. The long version of each
 release lives in [`docs/releases/`](docs/releases/).
 
+## 2.5.0 (3 Dec 2026)
+
+Each display setup keeps its own layout, and new panes find their place on
+their own.
+
+- `arrange` remembers where each repo went, separately for every display
+  setup it has seen (up to 16). Unplug, work elsewhere, plug back in, and
+  the next `arrange` starts from that setup's own layout instead of the
+  last one you used anywhere.
+- A repo tied to a display only counts as tied while that display is
+  connected. Before, it took over whichever screen held the same role in
+  the other setup, and kept the whole screen.
+- Open a new pane and the watcher puts it with its repo about 5 seconds
+  later. Only that display is re-tiled, and focus goes back to the pane you
+  were in. If placing it would move a different repo, it leaves things
+  alone and says so in the watcher log.
+
+**Action:** restart the watcher, then run `seance arrange` once in each
+setup so it has something to remember. `seance reflow off` also turns off
+new-pane placement.
+
+[Full notes](docs/releases/2.5.0.md)
+
 ## 2.4.0 (3 Dec 2026)
 
 Panes default to tall, readable columns, and a repo's screen tie can be

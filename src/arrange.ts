@@ -216,9 +216,15 @@ export function assignFamilies(
 
   const order = new Map(families.map((f, i) => [f.repo, i]));
   const pinned = new Map<string, PlacementRule>();
+  // A tie to a display that is not connected is dormant, not moved: handing it
+  // whatever screen holds the same role reserved a stand-in display in every
+  // other setup.
+  const connected = new Set(screens.map((s) => s.key));
   for (const family of families) {
     const rule = rules.find((r) => r.repo === family.repo);
-    if (rule) pinned.set(family.repo, rule);
+    if (!rule) continue;
+    if (rule.display !== undefined && screens.length > 0 && !connected.has(rule.display)) continue;
+    pinned.set(family.repo, rule);
   }
 
   for (const family of families) {
@@ -290,4 +296,48 @@ function edges(origin: number, extent: number, count: number): number[] {
 
 function compareStrings(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/** How many display setups keep their own placement memory. */
+export const REMEMBERED_SETUPS = 16;
+
+/**
+ * Store `placement` (repo → role or display key, as assignFamilies returns it)
+ * as the memory of the setup `sig`, most recent last, keeping the newest
+ * REMEMBERED_SETUPS. Going back to a setup then starts from where its repos
+ * were last time there, not from wherever another setup put them.
+ */
+export function rememberSetup(
+  store: Record<string, Record<string, string>>,
+  sig: string,
+  placement: Record<string, string>,
+): Record<string, Record<string, string>> {
+  const entries = Object.entries(store).filter(([k]) => k !== sig);
+  entries.push([sig, { ...placement }]);
+  return Object.fromEntries(entries.slice(-REMEMBERED_SETUPS));
+}
+
+/**
+ * The displays to re-tile so new panes join their repo, or undefined when
+ * that can't be done without moving a repo the user did not just open a pane
+ * for: one whose display changed, or one never placed in this setup. The
+ * watcher does nothing in that case rather than rearrange the desk unasked.
+ */
+export function retileScope(
+  prev: Record<string, string>,
+  next: Record<string, string>,
+  newRepos: Set<string>,
+  byScreen: Map<string, { repos: string[] }>,
+): Set<string> | undefined {
+  for (const [repo, memo] of Object.entries(next)) {
+    if (newRepos.has(repo)) continue;
+    const onScreen = [...byScreen.values()].some((v) => v.repos.includes(repo));
+    if (!onScreen) continue;
+    if (prev[repo] !== memo) return undefined;
+  }
+  const scope = new Set<string>();
+  for (const [key, { repos }] of byScreen) {
+    if (repos.some((r) => newRepos.has(r))) scope.add(key);
+  }
+  return scope;
 }

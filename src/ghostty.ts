@@ -596,6 +596,21 @@ async function repoRoot(cwd: string): Promise<string> {
  * Focus the window owning a TTY (raise + keyboard focus), via the same
  * sentinel-brand + Ghostty-native-focus trick setWindowBounds uses.
  */
+/** Ghostty's id for the terminal that has keyboard focus, to give it back after tiling. */
+export async function focusedTerminalId(): Promise<string | undefined> {
+  const id = await osascript(
+    `tell application id "${GHOSTTY_BUNDLE_ID}" to return id of focused terminal of selected tab of front window`,
+  ).catch(() => "");
+  return id.trim() || undefined;
+}
+
+/** Ghostty lists every terminal at the top level, unlike its windows (invariant 6). */
+export async function focusTerminal(id: string): Promise<void> {
+  await osascript(
+    `tell application id "${GHOSTTY_BUNDLE_ID}" to focus (first terminal whose id is "${id.replace(/"/g, "")}")`,
+  ).catch(() => undefined);
+}
+
 export async function focusTty(ttyPath: string, label?: string): Promise<void> {
   const sentinel = `⎈seance-focus:${Date.now().toString(36)}`;
   await fs.writeFile(ttyPath, `\x1b]2;${sentinel}\x1b\\`.repeat(3), { flag: "a" });

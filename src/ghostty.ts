@@ -861,8 +861,58 @@ export interface WindowInfo {
  * Snapshot every Ghostty top-level window via System Events.
  * Index is the AX 1-based position (z-order, frontmost first).
  */
-export async function listAllWindows(): Promise<WindowInfo[]> {
+/**
+ * Every Ghostty window's title, frame and minimized flag in four bulk reads.
+ * Walking the windows and asking each one for its properties costs a round
+ * trip through Ghostty's accessibility tree per property per window, and with
+ * busy panes that took about 17 s for 18 windows; the bulk form took 0.4 s.
+ * Returns undefined if the bulk read fails or the lists disagree (a window
+ * opened or closed between reads), so callers fall back to the loop.
+ */
+async function bulkWindowRows(): Promise<string[][] | undefined> {
   const script = `
+    tell application "System Events"
+      tell process "${GHOSTTY_APP_NAME}"
+        set ns to name of every window
+        set ps to position of every window
+        set ss to size of every window
+        set ms to value of attribute "AXMinimized" of every window
+      end tell
+    end tell
+    set n to count of ns
+    if (count of ps) is not n or (count of ss) is not n or (count of ms) is not n then error "window count changed"
+    set out to ""
+    repeat with i from 1 to n
+      set t to item i of ns
+      if t is missing value then set t to ""
+      set p to item i of ps
+      set sz to item i of ss
+      set out to out & i & tab & t & tab & (item 1 of p) & tab & (item 2 of p) & tab & (item 1 of sz) & tab & (item 2 of sz) & tab & ((item i of ms) as string) & "\\n"
+    end repeat
+    return out
+  `;
+  try {
+    return parseTsv(await osascript(script));
+  } catch {
+    return undefined;
+  }
+}
+
+export async function listAllWindows(): Promise<WindowInfo[]> {
+  const bulk = await bulkWindowRows();
+  const rows = bulk ?? parseTsv(await osascript(LIST_WINDOWS_LOOP));
+  return rows.map((row) => ({
+    axIndex: Number(row[0]),
+    title: row[1] ?? "",
+    x: Number(row[2]),
+    y: Number(row[3]),
+    width: Number(row[4]),
+    height: Number(row[5]),
+    minimized: row[6] === "true",
+  }));
+}
+
+const LIST_WINDOWS_LOOP = `
     tell application "System Events"
       tell process "${GHOSTTY_APP_NAME}"
         set out to ""
@@ -897,17 +947,6 @@ export async function listAllWindows(): Promise<WindowInfo[]> {
       end tell
     end tell
   `;
-  const raw = await osascript(script);
-  return parseTsv(raw).map((row) => ({
-    axIndex: Number(row[0]),
-    title: row[1] ?? "",
-    x: Number(row[2]),
-    y: Number(row[3]),
-    width: Number(row[4]),
-    height: Number(row[5]),
-    minimized: row[6] === "true",
-  }));
-}
 
 export interface ProbeRow {
   axIndex: number;
@@ -1195,6 +1234,8 @@ export async function runScriptFile(path: string): Promise<void> {
 export interface WindowState {
   rect: Rect;
   minimized: boolean;
+  /** Stacking position as macOS lists it: 0 is the frontmost window. */
+  order: number;
 }
 
 export async function currentRectsByTty(
@@ -1269,9 +1310,10 @@ export async function windowStatesByTty(
         end tell
       end tell
     `;
-    const raw = await osascript(script);
+    const bulk = await bulkWindowRows();
+    const rows = bulk ? bulk.map((r) => r.slice(1)) : parseTsv(await osascript(script));
     const bySentinel = new Map(stamped.map((s) => [s.sentinel, s.ttyPath]));
-    for (const row of parseTsv(raw)) {
+    for (const [order, row] of rows.entries()) {
       const [name, x, y, w, h, m] = row;
       if (!name) continue;
       const idx = name.indexOf("⎈seance-read:");
@@ -1284,7 +1326,7 @@ export async function windowStatesByTty(
       // `try` so one such window can't abort the whole enumeration and hand
       // `gather`/`save` an empty result. An unreadable frame means minimized.
       const readable = Object.values(rect).every(Number.isFinite);
-      result.set(ttyPath, { rect, minimized: m === "true" || !readable });
+      result.set(ttyPath, { rect, minimized: m === "true" || !readable, order });
     }
   } finally {
     // Restore a readable title — the sentinel must not linger on idle windows.

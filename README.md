@@ -27,6 +27,7 @@ Run `seance arrange` and every Ghostty pane is sorted by the repo it's working i
 - **Display changes.** Screens are tracked by UUID, so a DisplayLink dock that reconnects is recognised. A layout macOS already put back is left alone.
 - **Sessions.** `seance session save` records each pane's repo, folder and Claude Code conversation, and `seance session restore` brings back whatever is missing.
 - **Alfred palette.** Type `s` to arrange, focus a repo or restore a conversation.
+- **Alfred panel.** `s panel` draws every display with each pane in its repo's colour. Click a pane to jump to it, or arrange, unpin and set column widths from there.
 
 ## Requirements
 
@@ -34,7 +35,7 @@ Run `seance arrange` and every Ghostty pane is sorted by the repo it's working i
 - Ghostty 1.3 or later, running as a single instance.
 - Node.js 18 or later.
 - Accessibility permission for whatever runs seance: your terminal, and the watcher the first time it moves a window. Grant it in **System Settings > Privacy & Security > Accessibility**. <!-- style-lint: ignore-line ampersand -->
-- Optional: Alfred 5.5 or later for the palette, and the `ghostty` CLI on your `PATH` for `seance theme list`.
+- Optional: Alfred 5.5 or later for the palette (Alfred 6 for the panel), and the `ghostty` CLI on your `PATH` for `seance theme list`.
 
 ## Install
 
@@ -135,6 +136,7 @@ After `seance alfred install`, type `s` in Alfred:
 | `s myapp 3x2 1` | Place myapp 3x2 on display 1 |
 | `s org 3x2` | Organize with a 3x2 grid |
 | `s dark` | Switch appearance |
+| `s panel` | Open the panel: every display, every pane, the controls |
 | `s help` | Open the cheatsheet |
 
 Repo names match by prefix, so `s mya 3x2` works. The full grammar is in the [reference](docs/reference.md#alfred-palette).

@@ -11,6 +11,7 @@ Panes organize themselves by repo. One verb does everything.
 - \`seance organize auto\` — clear every pinned grid and re-organize.
 - \`seance place <repo> <NxM> [--screen n]\` — same, for one repo, and always pinned.
 - \`seance place <repo> auto\` — clear that repo's pin.
+- \`seance panel\`: open the Alfred panel. Every display to scale, every pane in its repo's colour; click one to focus it. Arrange, Organize, saved arrangements, unpin and column widths are buttons there.
 - \`seance focus <repo>\` — raise and focus that repo's first pane.
 - \`seance appearance dark|light|auto\` — pin theme resolution (or follow macOS), repaint everything.
 - \`seance reflow always|new|off\` — how the watcher reacts when you plug a display in. \`new\` (default) only re-tiles arrangements it hasn't seen; \`always\` re-tiles every time; \`off\` never touches geometry.
@@ -25,6 +26,7 @@ Panes organize themselves by repo. One verb does everything.
 
 ## Alfred palette — type \`s \`
 
+- \`s panel\`: the panel (Alfred 6). Panes it can't draw (minimized, buried under other windows, on another Space) are listed under the map
 - \`s arrange\` — Arrange, plus every saved arrangement; \`s arrange save weekend\` freezes the current split
 - \`s org\` — Organize
 - \`s org 3x2\` — Organize into a 3x2 everywhere; \`s org 3x2 1\` for display 1 only

@@ -3,6 +3,30 @@
 Everything that's changed in seance, newest first. The long version of each
 release lives in [`docs/releases/`](docs/releases/).
 
+## 2.6.0 (4 Dec 2026)
+
+A panel in Alfred 6 that shows every display and every pane, and reading
+windows is 30 to 50 times faster.
+
+- `s panel` (or `seance panel`) opens a panel inside Alfred: every display
+  drawn to scale where macOS has it, each pane in its repo's colour. Click a
+  pane to jump to it.
+- Panes it can't draw are listed under the map, grouped by why: minimized,
+  buried under other windows, or on another Space or in a tab. Click those
+  too.
+- Arrange, Organize, apply a saved arrangement, unpin a repo, and pick the
+  narrowest and widest column, all from buttons. Changing a width
+  re-arranges straight away.
+- seance used to read Ghostty's windows one at a time through
+  Accessibility, and with busy panes that took about 17 s for 18 windows.
+  It now reads them all in one go, in about 0.4 s. `arrange` and `organize`
+  read windows the same way, so they get faster too.
+
+**Action:** re-run `seance alfred install`. The panel needs Alfred 6; the
+palette still works on Alfred 5.5.
+
+[Full notes](docs/releases/2.6.0.md)
+
 ## 2.5.0 (3 Dec 2026)
 
 Each display setup keeps its own layout, and new panes find their place on

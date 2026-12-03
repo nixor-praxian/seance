@@ -68,7 +68,8 @@ To choose a repo's colours yourself, change `pair` in its `identity` entry in th
 | `seance watch --install` | Install or reinstall the launchd agent `com.seance.watcher` and start it. Refuses to run from a temporary checkout. |
 | `seance watch --uninstall` | Stop and remove the agent. |
 | `seance reflow [always\|new\|off]` | What the watcher does when displays change. `new` (default) lays out only arrangements it hasn't seen. `always` lays out on every change that adds or moves a display. No mode lays out when a display is removed. `off` never moves windows. No argument prints the setting. |
-| `seance alfred install` | Install the Alfred workflow, with your current Node on its `PATH`, and reload it. Re-run it after moving your Node install. |
+| `seance panel` | Open the Alfred panel (Alfred 6): every display to scale with each pane in its repo's colour. Click a pane to focus it. Arrange, Organize, apply a saved arrangement, unpin a repo or set the column widths from its controls. `panel render`, `panel do <command>` and `panel click <url>` are what the panel calls; they print Alfred UI JSON actions. |
+| `seance alfred install` | Install the Alfred workflow (palette and panel), with your current Node on its `PATH`, and reload it. Re-run it after moving your Node install. |
 | `seance cheatsheet [--alfred]` | Print the cheatsheet, or open it in Alfred. |
 | `seance json query "<q>"` | The palette's results as Alfred Script Filter JSON. Shows what the palette offers for a query, without Alfred. |
 | `seance where` | Print the path of the state file. |
@@ -82,6 +83,7 @@ The 1.x commands still work: `group`, `grid`, `summon`, `gather`, `windows`, `in
 | Type | Result | Enter does |
 |---|---|---|
 | `s` | The full menu | |
+| `s panel` | Panel | Open the panel (Alfred 6) |
 | `s arrange` | Arrange, plus each saved arrangement | Arrange |
 | `s arrange <name>` | Arrange *name* | Apply that arrangement |
 | `s arrange save <name>` | Save arrangement *name* | Record the current split, moving nothing |

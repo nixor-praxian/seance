@@ -47,6 +47,19 @@
 				<false/>
 			</dict>
 		</array>
+		<key>seance.trigger.panel</key>
+		<array>
+			<dict>
+				<key>destinationuid</key>
+				<string>seance.ui.panel</string>
+				<key>modifiers</key>
+				<integer>0</integer>
+				<key>modifiersubtext</key>
+				<string></string>
+				<key>vitoclose</key>
+				<false/>
+			</dict>
+		</array>
 	</dict>
 	<key>createdby</key>
 	<string>nixor-praxian</string>
@@ -211,6 +224,38 @@ seance cheatsheet</string>
 			<key>version</key>
 			<integer>1</integer>
 		</dict>
+		<dict>
+			<key>config</key>
+			<dict>
+				<key>availableviaurlhandler</key>
+				<false/>
+				<key>triggerid</key>
+				<string>panel</string>
+			</dict>
+			<key>type</key>
+			<string>alfred.workflow.trigger.external</string>
+			<key>uid</key>
+			<string>seance.trigger.panel</string>
+			<key>version</key>
+			<integer>1</integer>
+		</dict>
+		<dict>
+			<key>config</key>
+			<dict>
+				<key>launchmode</key>
+				<integer>0</integer>
+				<key>path</key>
+				<string>seance.alfredui</string>
+				<key>stackview</key>
+				<false/>
+			</dict>
+			<key>type</key>
+			<string>alfred.workflow.userinterface.alfredui</string>
+			<key>uid</key>
+			<string>seance.ui.panel</string>
+			<key>version</key>
+			<integer>1</integer>
+		</dict>
 	</array>
 	<key>readme</key>
 	<string>Type `s` followed by a query. Results come from `seance json query`; actioning a result runs `seance &lt;arg&gt;`.</string>
@@ -243,6 +288,20 @@ seance cheatsheet</string>
 			<real>80.0</real>
 			<key>ypos</key>
 			<real>60.0</real>
+		</dict>
+		<key>seance.trigger.panel</key>
+		<dict>
+			<key>xpos</key>
+			<integer>80</integer>
+			<key>ypos</key>
+			<integer>360</integer>
+		</dict>
+		<key>seance.ui.panel</key>
+		<dict>
+			<key>xpos</key>
+			<integer>380</integer>
+			<key>ypos</key>
+			<integer>360</integer>
 		</dict>
 		<key>seance.view.cheatsheet</key>
 		<dict>

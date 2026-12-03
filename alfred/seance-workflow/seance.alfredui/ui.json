@@ -1,0 +1,409 @@
+{
+  "bundleid": "com.seance.panel",
+  "window": {
+    "title": "seance",
+    "padding": 12,
+    "size": {
+      "width": 760,
+      "height": 600
+    },
+    "root": {
+      "type": "view",
+      "layout": "border",
+      "spacing": 10,
+      "events": [
+        {
+          "triggers": "launched",
+          "action": {
+            "type": "script",
+            "src": "scripts/panel",
+            "args": [
+              "render"
+            ],
+            "async": true
+          }
+        }
+      ],
+      "components": [
+        {
+          "constraints": {
+            "region": "top"
+          },
+          "type": "view",
+          "layout": "inline",
+          "direction": "horizontal",
+          "spacing": 8,
+          "components": [
+            {
+              "type": "label",
+              "text": "seance",
+              "font": {
+                "size": "large"
+              },
+              "constraints": {
+                "position": "centre"
+              }
+            },
+            {
+              "id": "status",
+              "type": "label",
+              "text": "Reading your displays…",
+              "colour": "secondaryLabelColor",
+              "constraints": {
+                "position": "centre"
+              }
+            }
+          ]
+        },
+        {
+          "id": "map",
+          "type": "webkitview",
+          "text": "",
+          "constraints": {
+            "region": "centre",
+            "size": {
+              "width": 720,
+              "height": 360
+            }
+          },
+          "events": [
+            {
+              "triggers": "changed",
+              "action": {
+                "type": "script",
+                "src": "scripts/panel",
+                "args": [
+                  "click",
+                  "{value:map.src}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "constraints": {
+            "region": "bottom"
+          },
+          "type": "view",
+          "layout": "inline",
+          "direction": "vertical",
+          "spacing": 8,
+          "components": [
+            {
+              "type": "view",
+              "layout": "inline",
+              "direction": "horizontal",
+              "spacing": 8,
+              "components": [
+                {
+                  "type": "button",
+                  "text": "Arrange",
+                  "tooltip": "Group panes by repo across every display",
+                  "events": [
+                    {
+                      "triggers": "actioned",
+                      "action": [
+                        {
+                          "type": "json",
+                          "src": {
+                            "update": {
+                              "ids": {
+                                "status": {
+                                  "text": "Arranging…"
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "type": "script",
+                          "src": "scripts/panel",
+                          "args": [
+                            "do",
+                            "arrange"
+                          ],
+                          "async": true
+                        }
+                      ]
+                    }
+                  ],
+                  "shortcut": "⌘↩"
+                },
+                {
+                  "type": "button",
+                  "text": "Organize",
+                  "tooltip": "Tile by your pinned grids and placement rules",
+                  "events": [
+                    {
+                      "triggers": "actioned",
+                      "action": [
+                        {
+                          "type": "json",
+                          "src": {
+                            "update": {
+                              "ids": {
+                                "status": {
+                                  "text": "Organizing…"
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "type": "script",
+                          "src": "scripts/panel",
+                          "args": [
+                            "do",
+                            "organize"
+                          ],
+                          "async": true
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "button",
+                  "text": "Refresh",
+                  "tooltip": "Read the displays and panes again",
+                  "events": [
+                    {
+                      "triggers": "actioned",
+                      "action": {
+                        "type": "script",
+                        "src": "scripts/panel",
+                        "args": [
+                          "render"
+                        ],
+                        "async": true
+                      }
+                    }
+                  ],
+                  "shortcut": "⌘R"
+                }
+              ]
+            },
+            {
+              "type": "view",
+              "layout": "inline",
+              "direction": "horizontal",
+              "spacing": 8,
+              "components": [
+                {
+                  "type": "label",
+                  "text": "Saved",
+                  "constraints": {
+                    "position": "centre"
+                  }
+                },
+                {
+                  "id": "arrangements",
+                  "type": "picker",
+                  "items": [
+                    {
+                      "text": "…",
+                      "value": ""
+                    }
+                  ]
+                },
+                {
+                  "type": "button",
+                  "text": "Apply",
+                  "tooltip": "Put repos back on the displays this arrangement saved",
+                  "events": [
+                    {
+                      "triggers": "actioned",
+                      "action": [
+                        {
+                          "type": "json",
+                          "src": {
+                            "update": {
+                              "ids": {
+                                "status": {
+                                  "text": "Applying…"
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "type": "script",
+                          "src": "scripts/panel",
+                          "args": [
+                            "do",
+                            "arrange",
+                            "{value:arrangements.selected.value}"
+                          ],
+                          "async": true
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "label",
+                  "text": "Pinned",
+                  "constraints": {
+                    "position": "centre"
+                  }
+                },
+                {
+                  "id": "pinned",
+                  "type": "picker",
+                  "items": [
+                    {
+                      "text": "…",
+                      "value": ""
+                    }
+                  ]
+                },
+                {
+                  "type": "button",
+                  "text": "Unpin",
+                  "tooltip": "Release this repo's screen tie and grid so Arrange places it with the rest",
+                  "events": [
+                    {
+                      "triggers": "actioned",
+                      "action": [
+                        {
+                          "type": "json",
+                          "src": {
+                            "update": {
+                              "ids": {
+                                "status": {
+                                  "text": "Unpinning…"
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "type": "script",
+                          "src": "scripts/panel",
+                          "args": [
+                            "do",
+                            "unpin",
+                            "{value:pinned.selected.value}"
+                          ],
+                          "async": true
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "view",
+              "layout": "inline",
+              "direction": "horizontal",
+              "spacing": 8,
+              "components": [
+                {
+                  "type": "label",
+                  "text": "Columns from",
+                  "constraints": {
+                    "position": "centre"
+                  }
+                },
+                {
+                  "id": "minwidth",
+                  "type": "picker",
+                  "items": [
+                    {
+                      "text": "…",
+                      "value": ""
+                    }
+                  ],
+                  "events": [
+                    {
+                      "triggers": "changed",
+                      "action": [
+                        {
+                          "type": "json",
+                          "src": {
+                            "update": {
+                              "ids": {
+                                "status": {
+                                  "text": "Re-arranging…"
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "type": "script",
+                          "src": "scripts/panel",
+                          "args": [
+                            "do",
+                            "min-width",
+                            "{value:minwidth.selected.value}"
+                          ],
+                          "async": true
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "label",
+                  "text": "to",
+                  "constraints": {
+                    "position": "centre"
+                  }
+                },
+                {
+                  "id": "maxwidth",
+                  "type": "picker",
+                  "items": [
+                    {
+                      "text": "…",
+                      "value": ""
+                    }
+                  ],
+                  "events": [
+                    {
+                      "triggers": "changed",
+                      "action": [
+                        {
+                          "type": "json",
+                          "src": {
+                            "update": {
+                              "ids": {
+                                "status": {
+                                  "text": "Re-arranging…"
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "type": "script",
+                          "src": "scripts/panel",
+                          "args": [
+                            "do",
+                            "max-width",
+                            "{value:maxwidth.selected.value}"
+                          ],
+                          "async": true
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "label",
+                  "text": "wide",
+                  "colour": "secondaryLabelColor",
+                  "constraints": {
+                    "position": "centre"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

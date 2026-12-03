@@ -1,0 +1,5 @@
+#!/bin/zsh
+# Alfred runs this under a sterile PATH; "seance alfred install" rewrites the
+# line below to put seance's own launcher first.
+export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+exec seance panel "$@"

@@ -4,6 +4,8 @@ import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import * as readline from "node:readline";
 import { fileURLToPath } from "node:url";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import {
   ensurePolicy,
   loadState,
@@ -40,6 +42,7 @@ import {
   type PlacementNote,
 } from "./arrange.js";
 import { CHEATSHEET } from "./cheatsheet.js";
+import { panelSummary, panelUpdate, parseFocusUrl, type PanelPane, type PanelScreen } from "./panel.js";
 import { buildSaveScript } from "./save.js";
 import {
   addWindow,
@@ -1273,6 +1276,13 @@ export async function run(argv: string[]): Promise<void> {
 
       const items: PaletteItem[] = [
         {
+          uid: "panel",
+          title: "Panel",
+          subtitle: `see every display and its panes, and arrange, unpin or resize from there`,
+          arg: "panel",
+          match: "panel map screens displays overview dashboard",
+        },
+        {
           uid: "arrange",
           title: "Arrange",
           subtitle: `group ${live.length} pane(s) by repo across every display, skip minimized`,
@@ -1644,7 +1654,7 @@ export async function run(argv: string[]): Promise<void> {
   // ── alfred ───────────────────────────────────────────────────────
   program
     .command("alfred <verb>")
-    .description('Alfred 5 workflow. "alfred install" copies it into your workflows directory.')
+    .description('Alfred workflow (palette and panel). "alfred install" copies it into your workflows directory.')
     .action(async (verb: string) => {
       if (verb !== "install") throw new Error(`unknown alfred verb "${verb}" — only "install"`);
       const src = join(packageRoot(), "alfred", "seance-workflow");
@@ -1661,7 +1671,7 @@ export async function run(argv: string[]): Promise<void> {
       );
       await fs.access(workflows).catch(() => {
         throw new Error(
-          `Alfred workflows directory not found at ${workflows} — is Alfred 5 installed (or using a sync folder)?`,
+          `Alfred workflows directory not found at ${workflows}: is Alfred installed (or using a sync folder)?`,
         );
       });
       const dest = join(workflows, "com.seance.palette");
@@ -1682,11 +1692,43 @@ export async function run(argv: string[]): Promise<void> {
       ]
         .filter((p, i, a) => a.indexOf(p) === i)
         .join(":");
-      await fs.writeFile(plistPath, plist.replace(/export PATH="[^"]*"/g, `export PATH="${path}"`), "utf8");
+      const withPath = (text: string): string => text.replace(/export PATH="[^"]*"/g, `export PATH="${path}"`);
+      await fs.writeFile(plistPath, withPath(plist), "utf8");
+      const panelScript = join(dest, "seance.alfredui", "scripts", "panel");
+      await fs.writeFile(panelScript, withPath(await fs.readFile(panelScript, "utf8")), "utf8");
       await ghostty
         .osascript(`tell application id "com.runningwithcrayons.Alfred" to reload workflow "com.seance.palette"`)
         .catch(() => undefined);
-      console.log(`installed → ${dest}\nType "s" in Alfred to summon seance.`);
+      console.log(`installed → ${dest}\nType "s" in Alfred to summon seance, or "s panel" for the panel.`);
+    });
+
+  // ── panel (Alfred 6 UI) ──────────────────────────────────────────
+  program
+    .command("panel [verb] [args...]")
+    .description(
+      'The Alfred 6 panel: every display to scale, each pane in its repo\'s colour, and the controls for them. Without a verb it opens the panel. "render", "do <command>" and "click <url>" are what the panel itself calls.',
+    )
+    .action(async (verb: string | undefined, args: string[]) => {
+      if (verb === undefined) {
+        await ghostty.osascript(
+          `tell application id "com.runningwithcrayons.Alfred" to run trigger "panel" in workflow "com.seance.palette"`,
+        );
+        return;
+      }
+      if (verb === "render") {
+        process.stdout.write(JSON.stringify(await panelJson()));
+        return;
+      }
+      if (verb === "click") {
+        const tty = parseFocusUrl(args[0] ?? "");
+        if (tty) await ghostty.focusTty(`/dev/${tty}`);
+        return;
+      }
+      if (verb === "do") {
+        process.stdout.write(JSON.stringify(await panelJson(await panelRun(args))));
+        return;
+      }
+      throw new Error(`unknown panel verb "${verb}": render, do, click, or nothing to open it`);
     });
 
   // ── meta ─────────────────────────────────────────────────────────
@@ -1720,8 +1762,99 @@ export async function run(argv: string[]): Promise<void> {
   }
 }
 
+const execFileAsync = promisify(execFile);
+
 function packageRoot(): string {
   return join(dirname(fileURLToPath(import.meta.url)), "..");
+}
+
+const PANEL_VERBS = new Set(["arrange", "organize", "unpin", "max-width", "min-width"]);
+
+/**
+ * Run one panel button as its own seance process and return the line worth
+ * showing. A width change re-arranges at once: the panel is a control
+ * surface, and a setting that only shows on the next arrange looks broken.
+ */
+async function panelRun(args: string[]): Promise<string> {
+  const verb = args[0] ?? "";
+  if (!PANEL_VERBS.has(verb)) return `unknown panel action "${verb}"`;
+  if (args.slice(1).some((a) => a === "")) return "pick something first";
+  const bin = join(packageRoot(), "bin", "seance");
+  const exec = async (a: string[]): Promise<string> => {
+    try {
+      const { stdout } = await execFileAsync(bin, a, { timeout: 120_000 });
+      return stdout;
+    } catch (err) {
+      const e = err as { stderr?: string; message?: string };
+      throw new Error((e.stderr || e.message || "failed").trim().split("\n").pop()!.replace(/^seance: /, ""));
+    }
+  };
+  try {
+    let out = await exec(args);
+    if (verb === "max-width" || verb === "min-width") out += await exec(["arrange"]);
+    const lines = out.split("\n").map((l) => l.trim()).filter(Boolean);
+    const headline = lines.find((l) => /^(arranged|organized|unpinned) /.test(l)) ?? lines.at(-1) ?? "done";
+    return verb.endsWith("-width") ? `${lines[0]}; ${headline}` : headline;
+  } catch (err) {
+    return `failed: ${err instanceof Error ? err.message : String(err)}`;
+  }
+}
+
+async function panelJson(status?: string): Promise<object> {
+  const state = await loadState();
+  ensurePolicy(state);
+  const [screens, world] = await Promise.all([ghostty.listScreens(), perceiveWorld()]);
+  const live = world.live;
+  const windows = await ghostty.listAllWindows().catch(() => []);
+  const targets = live.map((p) => ({ ttyPath: p.ttyPath, label: p.repo }));
+  const states = await ghostty.windowStatesByTty(targets);
+  const missed = targets.filter((t) => !states.has(t.ttyPath));
+  if (missed.length > 0) {
+    for (const [tty, s] of await ghostty.windowStatesByTty(missed)) states.set(tty, s);
+  }
+
+  const appearance = state.appearance ?? (await ghostty.currentAppearance());
+  const shades = liveShades(live.map((p) => p.repo), state.identity ?? {});
+  const bgs = new Map<string, string>();
+  for (const repo of new Set(live.map((p) => p.repo))) {
+    const entry = state.identity?.[repo];
+    const bg = entry ? await paintedBackground(state, entry, appearance) : undefined;
+    const shade = shades.get(repo) ?? 0;
+    if (bg) bgs.set(repo, shade > 0 ? shadeBackground(bg, shade) : bg);
+  }
+
+  const roles = computeRoles(toPolicyScreens(screens));
+  const roleOf = new Map<string, string>();
+  for (const [role, s] of roles) roleOf.set(s.key, role);
+  const panelScreens: PanelScreen[] = screens.map((s) => {
+    const role = roleOf.get(toPolicyScreens([s])[0]!.key);
+    return {
+      index: s.index,
+      label: `${s.index}${role ? ` ${role}` : ""} · ${s.frame.width}×${s.frame.height}`,
+      frame: s.frame,
+    };
+  });
+  const panes: PanelPane[] = live.map((p) => {
+    const ws = states.get(p.ttyPath);
+    const paneState: PanelPane["state"] = ws?.minimized ? "minimized" : ws ? "active" : "hidden";
+    return {
+      tty: p.ttyPath,
+      repo: p.repo,
+      command: p.command,
+      state: windows.length >= live.length && !ws ? "active" : paneState,
+      ...(ws && !ws.minimized ? { rect: ws.rect } : {}),
+      ...(bgs.has(p.repo) ? { bg: bgs.get(p.repo)! } : {}),
+      ...(ws ? { order: ws.order } : {}),
+    };
+  });
+  const model = { screens: panelScreens, panes };
+  return panelUpdate(model, {
+    status: status ?? panelSummary(model),
+    arrangements: Object.keys(state.arrangements ?? {}).sort(),
+    pinned: state.placement!.filter((r) => r.repo !== "*").map((r) => r.repo),
+    maxPaneWidth: state.layout!.maxPaneWidth ?? 0,
+    minPaneWidth: state.layout!.minPaneWidth,
+  });
 }
 
 interface OrganizeOverride {

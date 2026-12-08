@@ -178,6 +178,17 @@ export function planBack(layout: Layout, live: LiveWindow[], screens: Rect[]): B
   return plan;
 }
 
+/** Whether a window ended up at `want`, origin and size both within `px` (Ghostty snaps sizes to whole cells). */
+export function frameNear(got: Rect | undefined, want: Rect, px: number): boolean {
+  return (
+    got !== undefined &&
+    Math.abs(got.x - want.x) <= px &&
+    Math.abs(got.y - want.y) <= px &&
+    Math.abs(got.width - want.width) <= px &&
+    Math.abs(got.height - want.height) <= px
+  );
+}
+
 /** "Safari ×2, Notes" */
 export function appTally(windows: { app: string }[]): string {
   const counts = new Map<string, number>();

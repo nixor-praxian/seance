@@ -10,21 +10,18 @@ import {
   worktreeMainRoot,
   computeRoles,
   resolveRole,
-  placePanes,
+  placedOn,
+  placedRule,
   ruleScreen,
   autoGrid,
   assignThemes,
 } from "./policy.js";
-import type { LivePane, PolicyScreen, Role, IdentityEntry } from "./policy.js";
+import type { PolicyScreen, Role, IdentityEntry } from "./policy.js";
 
 const home = "/Users/dev";
 
 function screen(key: string, x: number, isMain = false): PolicyScreen {
   return { key, rect: { x, y: 0, width: 1920, height: 1080 }, isMain };
-}
-
-function pane(ttyPath: string, cwd: string): LivePane {
-  return { ttyPath, cwd };
 }
 
 describe("repoOf", () => {
@@ -147,86 +144,67 @@ describe("resolveRole", () => {
   });
 });
 
-describe("placePanes", () => {
+describe("placedRule", () => {
+  const top = { key: "UUID-TOP", role: "main" as Role };
+
+  it("ties the repo to the display it was told", () => {
+    expect(placedRule("zephyr", undefined, top, true, { cols: 2, rows: 2 })).toEqual({
+      repo: "zephyr",
+      role: "main",
+      display: "UUID-TOP",
+      grid: { cols: 2, rows: 2 },
+    });
+  });
+
+  it("keeps the display when only the grid changes: place <repo> auto", () => {
+    const existing = { repo: "zephyr", role: "main" as Role, display: "UUID-TOP", grid: { cols: 2, rows: 2 } };
+    const laptop = { key: "UUID-LAPTOP", role: "main" as Role };
+    expect(placedRule("zephyr", existing, laptop, false, undefined)).toEqual({
+      repo: "zephyr",
+      role: "main",
+      display: "UUID-TOP",
+    });
+  });
+
+  it("keeps a role-only tie a role-only tie", () => {
+    const existing = { repo: "mercury", role: "external.left" as Role };
+    expect(placedRule("mercury", existing, top, false, { cols: 3, rows: 1 })).toEqual({
+      repo: "mercury",
+      role: "external.left",
+      grid: { cols: 3, rows: 1 },
+    });
+  });
+
+  it("ties a repo with no rule yet to the display it is on, not the main one", () => {
+    expect(placedRule("maple", undefined, top, false, undefined)).toEqual({
+      repo: "maple",
+      role: "main",
+      display: "UUID-TOP",
+    });
+  });
+});
+
+describe("placedOn", () => {
   const laptop = screen("laptop", 0, true);
-  const left = screen("disp1", -1920);
-  const right = screen("disp2", 1728);
-  const roles = computeRoles([laptop, left, right]);
+  const left = screen("left", -1920);
+  const right = screen("right", 1728);
+  const screens = [laptop, left, right];
+  const roles = computeRoles(screens);
 
-  it("routes repos to screens by exact rule", () => {
-    const out = placePanes(
-      [
-        pane("/dev/ttys001", "/Users/dev/GitHub/mercury"),
-        pane("/dev/ttys002", "/Users/dev/GitHub/zephyr"),
-      ],
-      [
-        { repo: "mercury", role: "external.left" },
-        { repo: "zephyr", role: "external.right" },
-      ],
-      roles,
-      home,
-    );
-    expect(out.get("disp1")?.map((p) => p.ttyPath)).toEqual(["/dev/ttys001"]);
-    expect(out.get("disp2")?.map((p) => p.ttyPath)).toEqual(["/dev/ttys002"]);
+  it("lists the other repos placed on a display, by UUID or by role", () => {
+    const rules = [
+      { repo: "mercury", role: "external.right" as Role, display: "right" },
+      { repo: "zephyr", role: "external.right" as Role },
+      { repo: "maple", role: "main" as Role },
+      { repo: "*", role: "main" as Role },
+    ];
+    expect(placedOn(rules, "right", roles, screens, "kestrel")).toEqual(["mercury", "zephyr"]);
+    expect(placedOn(rules, "right", roles, screens, "mercury")).toEqual(["zephyr"]);
   });
 
-  it("routes unmatched repos through the wildcard rule", () => {
-    const out = placePanes(
-      [pane("/dev/ttys001", "/Users/dev/GitHub/anything")],
-      [
-        { repo: "mercury", role: "external.left" },
-        { repo: "*", role: "external.right" },
-      ],
-      roles,
-      home,
-    );
-    expect(out.get("disp2")?.map((p) => p.ttyPath)).toEqual(["/dev/ttys001"]);
-  });
-
-  it("defaults to main when no rule matches", () => {
-    const out = placePanes(
-      [pane("/dev/ttys001", "/Users/dev/GitHub/other")],
-      [{ repo: "mercury", role: "external.left" }],
-      roles,
-      home,
-    );
-    expect(out.get("laptop")?.map((p) => p.ttyPath)).toEqual(["/dev/ttys001"]);
-  });
-
-  it("degrades an unresolvable role via resolveRole", () => {
-    const mainOnly = computeRoles([laptop]);
-    const out = placePanes(
-      [pane("/dev/ttys001", "/Users/dev/GitHub/mercury")],
-      [{ repo: "mercury", role: "external.right" }],
-      mainOnly,
-      home,
-    );
-    expect(out.get("laptop")?.map((p) => p.ttyPath)).toEqual(["/dev/ttys001"]);
-  });
-
-  it("orders panes by rule index, then repo, then tty, keeping same-repo panes adjacent", () => {
-    const out = placePanes(
-      [
-        pane("/dev/ttys009", "/Users/dev/GitHub/beta"),
-        pane("/dev/ttys002", "/Users/dev/GitHub/zeta"),
-        pane("/dev/ttys008", "/Users/dev/GitHub/alpha"),
-        pane("/dev/ttys001", "/Users/dev/GitHub/zeta"),
-        pane("/dev/ttys003", "/Users/dev/GitHub/alpha"),
-      ],
-      [
-        { repo: "zeta", role: "main" },
-        { repo: "*", role: "main" },
-      ],
-      roles,
-      home,
-    );
-    expect(out.get("laptop")?.map((p) => p.ttyPath)).toEqual([
-      "/dev/ttys001",
-      "/dev/ttys002",
-      "/dev/ttys003",
-      "/dev/ttys008",
-      "/dev/ttys009",
-    ]);
+  it("leaves out a tie to a display that isn't connected", () => {
+    const rules = [{ repo: "mercury", role: "external.right" as Role, display: "GONE" }];
+    expect(placedOn(rules, "right", roles, screens, "zephyr")).toEqual([]);
   });
 });
 

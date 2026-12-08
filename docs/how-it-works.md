@@ -41,15 +41,17 @@ Displays are given roles from their current geometry each run. `main` is the dis
 
 The UUID is the one identity macOS keeps for a display across reconnects. The display ID and the screen index don't survive: a DisplayLink monitor gets a new ID every time it's plugged in, because the DisplayLink software creates it rather than finding it on a port.
 
-`organize` sends each repo to the display its rule names, with `*` as the catch-all (by default, everything on `main`). A rule for a display that isn't connected falls back to another external, then to `main`.
+`arrange` sends each placed repo to the display its `place` rule names. A rule for a display that isn't connected waits, and the repo is spread with the rest until that display comes back.
 
-`arrange` ignores the catch-all and balances repos without a rule across every display, by how many readable panes each one fits. It remembers where each repo went, so repos don't hop between displays from run to run. A display holding a pinned repo is kept for pinned repos.
+Every other repo is balanced across every display, biggest first, by how full each display would be (counted in readable panes). It remembers where each repo went on this display setup, so repos don't hop between displays from run to run: a repo moves only when another display is clearly emptier.
+
+A placed repo has its display to itself when it was given a grid and has the panes to fill it. A bare tie, or a grid it no longer fills, leaves room that the balancing uses. Two repos placed on one display share it, and `arrange` prints a note saying so.
+
+`organize` is the old name for `arrange`. It used to obey a catch-all rule that sent every repo without its own rule to `main`, which left other displays empty; that rule is no longer read.
 
 ## Grids
 
-`organize` uses columns of at least `minPaneWidth` (384 points by default): a display with n panes gets `min(n, floor(width / 384))` columns and as many rows as it needs. A `place` pin overrides that for its repo.
-
-`arrange` puts every pane on a display into one grid, columns first: one column per pane while each column stays at least `minPaneWidth` wide, then a second row, with the rows balanced (5 panes on a display that fits 4 columns are 3 + 2). A repo's panes sit next to each other in reading order. A `place` pin counts only on the display it was made for, and only when its repo has that display to itself.
+`arrange` puts every pane on a display into one grid, columns first: one column per pane while each column stays at least `minPaneWidth` wide, then a second row, with the rows balanced (5 panes on a display that fits 4 columns are 3 + 2). A repo's panes sit next to each other in reading order. A `place` grid counts only on the display it was made for, and only when its repo has that display to itself. A grid named for the run (`arrange 3x2`) wins over both, grown or trimmed to the panes. Columns are at least `minPaneWidth` (320 points by default) and at most `maxPaneWidth` (960).
 
 ## Window targeting
 
@@ -66,7 +68,7 @@ Ghostty sizes windows to whole character cells, so a window rarely ends up exact
 
 Every display draws its own menu bar, but macOS only reports that on the main one. seance reads where each menu bar actually is and tiles below it.
 
-Accessibility only sees the current macOS Space. A window left on another Space, usually after a display disconnects, can't be moved until you bring it over with Mission Control. `arrange` and `organize` list such panes with the command running in each.
+Accessibility only sees the current macOS Space. A window left on another Space, usually after a display disconnects, can't be moved until you bring it over with Mission Control. `arrange` lists such panes with the command running in each.
 
 ## Paint
 
@@ -78,7 +80,7 @@ Claude Code draws its interface in its own fixed colours, picked by the `theme` 
 
 ```text
 src/
-├── cli.ts          commands, and the arrange, organize and watch passes
+├── cli.ts          commands, and the arrange and watch passes
 ├── policy.ts       repo identity, display roles, placement, theme assignment
 ├── arrange.ts      repo blocks, grid choice, balancing across displays
 ├── contrast.ts     contrast repair and background tints

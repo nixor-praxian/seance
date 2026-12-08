@@ -3,6 +3,29 @@
 Everything that's changed in seance, newest first. The long version of each
 release lives in [`docs/releases/`](docs/releases/).
 
+## 2.8.0 (8 Dec 2026)
+
+One layout command: `organize` is now another name for `arrange`.
+
+- `arrange` is the one way to lay out panes. `organize` still works and
+  does exactly the same thing. It no longer sends every repo you haven't
+  placed to the main display, which left other displays empty.
+- The watcher, `session restore` and `resume` use `arrange` too, so a new
+  display setup spreads your repos over every screen.
+- A placed repo keeps its display to itself only when it fills the grid
+  you gave it. Otherwise the other repos use the room it leaves, instead
+  of squeezing onto whichever displays have nothing placed.
+- `place` and `arrange` warn when two repos are placed on one display:
+  they share it, and neither keeps its grid.
+- `place <repo> auto` forgets the grid and keeps the display. It used to
+  tie the repo to the main display, and the next arrange moved it there.
+- `arrange 3x2` names a grid for one run (`--screen n` for one display).
+  `organize --pin` is gone; `place` is how a grid is kept.
+- `seance back` retries windows that didn't fully land, so one run is
+  enough.
+
+**Action:** restart the watcher with `seance watch --install`.
+
 ## 2.7.0 (8 Dec 2026)
 
 Put every app's windows back after a display drops out.

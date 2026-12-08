@@ -207,7 +207,7 @@ Per the boundaries in `CLAUDE.md`:
 - **No LLM summarisation.** The labels are extracted or hand-written. Anything
   that calls a model on every keystroke fails the cost budget.
 - **No new window placement.** A resumed pane is placed by the existing
-  organize/policy path like any other.
+  arrange path like any other.
 - **No transcript mutation.** Read-only, always.
 
 ## Testing

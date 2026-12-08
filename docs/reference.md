@@ -19,17 +19,16 @@ Every command, the Alfred grammar, the state file and the environment variables.
 
 | Command | What it does |
 |---|---|
-| `seance arrange` | Sort every active (not minimized) pane by repo, spread the repos across every connected display, tile each display as one column-first grid with each repo's panes side by side, and paint. It picks the grid itself. |
-| `seance arrange --in-place` | Same, but every pane stays on the display it's on. Useful for a fourth or fifth display. |
+| `seance arrange` | Lay out every pane that isn't minimized, and paint. Repos you placed go to their display. Every other repo is spread over all your displays, where there's the most room, and goes back to the same display next time. Each display gets one grid of columns. |
+| `seance arrange <grid>` | The same, with that grid (such as `3x2`) on every display for this run. Repos are still spread as usual. |
+| `seance arrange <grid> --screen <n>` | The grid on display *n* only. The other displays get columns. |
+| `seance arrange --in-place` | Tile each display, but move nothing between displays. Useful for a fourth or fifth display. |
 | `seance arrange --save <name>` | Record which display each repo is on now, as a named arrangement. Moves nothing. |
 | `seance arrange <name>` | Apply a saved arrangement for this run. |
-| `seance organize` | Perceive, place by your rules, tile, paint. Follows the `*` catch-all rule and pinned grids exactly. Never moves a minimized pane. |
-| `seance organize <grid>` | Force a grid such as `3x2` for this run. A grid too small for a display's panes grows along its long side, so `5x1` with six panes becomes `6x1`. |
-| `seance organize <grid> --screen <n>` | Apply the grid to one display only. |
-| `seance organize <grid> --pin` | Keep the grid as a rule for the repos on the affected displays. |
-| `seance organize auto` | Clear every pinned grid, then organize. |
-| `seance place <repo> <grid> [--screen <n>]` | Tile the repo now and pin its grid and display. With `--screen`, the pin names that exact display (by UUID), so it can reach any screen. |
-| `seance place <repo> auto` | Clear the repo's grid pin. |
+| `seance place <repo> <grid> [--screen <n>]` | Keep the repo on a display, in that grid, from now on, and tile it there now. With `--screen` that display (remembered by UUID); without, the display it's already tied to, or the one it's on. |
+| `seance place <repo> auto` | Forget the repo's grid. It stays on its display. |
+| `seance unpin <repo>` | Forget the repo's display and grid. The next arrange spreads it with the rest. Moves nothing. |
+| `seance organize [grid]` | The old name for `arrange`, kept so habits keep working. `organize auto` forgets every saved grid, then arranges. |
 | `seance focus <repo>` | Raise and focus the repo's first live pane. |
 | `seance back` | Put every app's windows back where they were on this display setup. Uses the layout remembered when the setup was last left (or, if it never was, the latest one). Windows on another Space, minimized or hidden are listed, not moved: bring them over and run it again. |
 | `seance back --dry-run` | Print each move, and move nothing. |
@@ -37,16 +36,18 @@ Every command, the Alfred grammar, the state file and the environment variables.
 | `seance back --notify` | Also post the result as a notification. The palette uses it. |
 | `seance screens` | List displays: index, display ID, the first 8 characters of the UUID, size, position, and whether each is `main`, `primary` or `external`. |
 
-A `<grid>` is `<cols>x<rows>`: `3x2` is three columns by two rows. A command fails if the grid has fewer cells than the panes it has to hold.
+A `<grid>` is `<cols>x<rows>`: `3x2` is three columns by two rows. A grid too small for the panes grows along its long side, so `5x1` with six panes becomes `6x1`, and one too big is trimmed to the panes.
 
-A display index is the number `seance screens` prints, counting from 0. It can change between runs, so pins store the display's UUID instead.
+A display index is the number `seance screens` prints, counting from 0. It can change between runs, so `place` stores the display's UUID instead.
+
+**Placed repos and their displays.** A placed repo has its display to itself when you gave it a grid and it has the panes to fill it: `place mercury 4x1` with four mercury panes. Otherwise the other repos share the room it leaves. Two repos placed on one display share it, and neither keeps its grid there; `place` and `arrange` both say so. Give each placed repo its own display.
 
 ## Colour and appearance
 
 | Command | What it does |
 |---|---|
 | `seance appearance <dark\|light\|auto>` | Pick the theme side for every repo, or follow macOS with `auto`. Repaints every open pane and sets Claude Code's own `theme` setting to match. |
-| `seance min-width [px]` | Narrowest column `arrange` and `organize` make before wrapping to a new row (default 384). Lower it for more columns per display. With no argument, shows the value and how many columns each display gets. |
+| `seance min-width [px]` | Narrowest column `arrange` makes before wrapping to a new row (default 320). Lower it for more columns per display. With no argument, shows the value and how many columns each display gets. |
 | `seance contrast [ratio\|off]` | Minimum contrast ratio every palette colour must reach against its background (default 4.5). With no argument, audits the registered pairs. `off` paints themes exactly as they ship. |
 | `seance theme list-pairs` | List the theme pairs repos are coloured from. |
 | `seance theme register <name> --dark <theme> --light <theme>` | Add or replace a pair. Theme names must match files in Ghostty's bundled themes folder. |
@@ -59,7 +60,7 @@ To choose a repo's colours yourself, change `pair` in its `identity` entry in th
 | Command | What it does |
 |---|---|
 | `seance session save [name]` | Record each pane's repo, folder and Claude Code conversation ID. Default name `latest`. |
-| `seance session restore [name]` | Open whatever from the snapshot isn't already open, inside the running Ghostty, then organize. Defaults to `latest`, or the watcher's `auto` snapshot if you never saved. |
+| `seance session restore [name]` | Open whatever from the snapshot isn't already open, inside the running Ghostty, then arrange. Defaults to `latest`, or the watcher's `auto` snapshot if you never saved. |
 | `seance session restore --repo <repo>` | Restore one repo's panes only. |
 | `seance session list` | List snapshots with their pane count, resumable conversations and save time. |
 | `seance resume <repo> [id]` | Reopen one parked Claude Code conversation for a repo: the most recent one not already open, unless you give its ID. |
@@ -72,7 +73,7 @@ To choose a repo's colours yourself, change `pair` in its `identity` entry in th
 | `seance watch --install` | Install or reinstall the launchd agent `com.seance.watcher` and start it. Refuses to run from a temporary checkout. |
 | `seance watch --uninstall` | Stop and remove the agent. |
 | `seance reflow [always\|new\|off]` | What the watcher does when displays change. `new` (default) lays out only arrangements it hasn't seen. `always` lays out on every change that adds or moves a display. No mode lays out when a display is removed. `off` never moves windows. No argument prints the setting. |
-| `seance panel` | Open the Alfred panel (Alfred 6): every display to scale with each pane in its repo's colour. Click a pane to focus it. Arrange, Organize, apply a saved arrangement, unpin a repo or set the column widths from its controls. `panel render`, `panel do <command>` and `panel click <url>` are what the panel calls; they print Alfred UI JSON actions. |
+| `seance panel` | Open the Alfred panel (Alfred 6): every display to scale with each pane in its repo's colour. Click a pane to focus it. Arrange, apply a saved arrangement, unpin a repo or set the column widths from its controls. `panel render`, `panel do <command>` and `panel click <url>` are what the panel calls; they print Alfred UI JSON actions. |
 | `seance alfred install` | Install the Alfred workflow (palette and panel), with your current Node on its `PATH`, and reload it. Re-run it after moving your Node install. |
 | `seance cheatsheet [--alfred]` | Print the cheatsheet, or open it in Alfred. |
 | `seance json query "<q>"` | The palette's results as Alfred Script Filter JSON. Shows what the palette offers for a query, without Alfred. |
@@ -80,7 +81,7 @@ To choose a repo's colours yourself, change `pair` in its `identity` entry in th
 
 ## Legacy commands
 
-The 1.x commands still work: `group`, `grid`, `summon`, `gather`, `windows`, `init`, `save`, `restore`, `theme set`, `theme apply`, `background` and `use`. They store window references, which break when a shell exits and can end up pointing at another repo's window. Use `arrange`, `organize`, `place` and `session` instead. Removal is planned.
+The 1.x commands still work: `group`, `grid`, `summon`, `gather`, `windows`, `init`, `save`, `restore`, `theme set`, `theme apply`, `background` and `use`. They store window references, which break when a shell exits and can end up pointing at another repo's window. Use `arrange`, `place` and `session` instead. Removal is planned.
 
 ## Alfred palette
 
@@ -92,18 +93,19 @@ The 1.x commands still work: `group`, `grid`, `summon`, `gather`, `windows`, `in
 | `s arrange` | Arrange, plus each saved arrangement | Arrange |
 | `s arrange <name>` | Arrange *name* | Apply that arrangement |
 | `s arrange save <name>` | Save arrangement *name* | Record the current split, moving nothing |
-| `s org` | Organize | Organize |
-| `s org 3x2`, `s org 3x2 1` | Organize 3x2, on display 1 | Force that grid this run |
-| `s organize myapp` | Organize myapp | Tile one repo in an automatic grid, clearing its pin |
+| `s arrange 3x2`, `s arrange 3x2 1` | Arrange 3x2, on display 1 | Arrange with that grid this run, everywhere or on that display |
+| `s org`, `s org 3x2` | The same as `s arrange` | The old name still works |
+| `s place myapp` | Place myapp auto | Re-tile myapp on its display in columns, forgetting its grid |
 | `s myapp` | Focus myapp, Restore myapp, Resume myapp with each conversation's title | Focus, restore or resume |
 | `s myapp 3x2 1` | Place myapp 3x2 on display 1 | Same as `seance place` |
-| `s myapp auto` | Place myapp auto | Clear the pin |
+| `s myapp auto` | Place myapp auto | Forget its grid, keep its display |
+| `s unpin` | Unpin each placed repo | Forget its display and grid |
 | `s dark`, `s light` | Appearance | Switch and repaint |
 | `s save` | Save session | Snapshot as `latest` |
 | `s restore` | Restore latest | Respawn what's missing |
 | `s help` | Cheatsheet | Open it in Alfred |
 
-Repo names match by prefix. A leading `organize`, `place` or `arrange` narrows the rest of the query instead of being matched as a repo name.
+Repo names match by prefix. A leading `arrange`, `place` or `org` narrows the rest of the query instead of being matched as a repo name.
 
 ## State file
 
@@ -131,7 +133,7 @@ The fields you're most likely to touch:
   ],
   "arrangements": { "desk": [{ "repo": "myapp", "role": "external.left" }] },
   "autoPlacement": { "docs": "external.right" },
-  "layout": { "minPaneWidth": 384, "minPaneHeight": 440 },
+  "layout": { "minPaneWidth": 320, "maxPaneWidth": 960, "minPaneHeight": 440 },
   "appearance": "dark",
   "minContrast": 4.5,
   "reflowMode": "new"
@@ -139,10 +141,10 @@ The fields you're most likely to touch:
 ```
 
 - `identity`: each repo's theme pair, background tint (a hue in degrees, or `null` when its theme already stands out) and optional fixed background (`bg`). Written once per repo. `pinned: true` makes a repo keep its unshaded colour when another open repo shares its pair.
-- `placement`: your rules, checked in order. `role` is `main`, `external.left` or `external.right`. `display` is a UUID written by `place --screen` and wins while that display is connected.
+- `placement`: what `place` wrote, one rule per placed repo. `display` is the display's UUID; while that display is unplugged the rule waits and the repo is spread with the rest. `role` (`main`, `external.left`, `external.right`) is used when there is no `display`. The `*` rule is an old default that nothing reads any more.
 - `arrangements`: named sets of rules, applied only when you name one.
-- `autoPlacement`: where `arrange` put each unpinned repo last time, so repos don't hop between displays. Delete it for a fresh balance.
-- `layout`: the smallest pane seance makes, in points. `minPaneWidth` (default 384) applies to `organize` and `arrange`; `minPaneHeight` (default 440, and never lower) applies to `arrange` only.
+- `autoPlacement` and `setupPlacement`: where `arrange` put each unplaced repo last time (per display setup), so repos don't hop between displays. Delete them for a fresh balance.
+- `layout`: pane sizes in points. `minPaneWidth` (default 320) is the narrowest column, `maxPaneWidth` (default 960) the widest, and `minPaneHeight` (default 440, never lower) the shortest row.
 
 ## Environment variables
 

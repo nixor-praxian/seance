@@ -15,7 +15,7 @@ display changes in the background.
 
 ## Moving windows is disruptive — do it when asked, not to check something
 
-`arrange`, `organize`, `place`, `gather`, `summon`, `back`, `session restore` and `resume` **relocate the
+`arrange` (and its old name `organize`), `place`, `gather`, `summon`, `back`, `session restore` and `resume` **relocate the
 user's windows**, immediately and with no undo. Never run one to verify a change or to "see what
 happens". Announce before running one that was not directly requested.
 
@@ -27,8 +27,8 @@ Read-only, safe any time: `screens`, `reflow`, `contrast`, `session list`, `wher
 | the user wants | run |
 |---|---|
 | panes tidied, no shape specified | `seance arrange` |
-| a specific shape everywhere | `seance organize 3x2` |
-| a specific shape on one display | `seance organize 3x2 --screen 1` |
+| a specific shape everywhere, this run | `seance arrange 3x2` |
+| a specific shape on one display, this run | `seance arrange 3x2 --screen 1` |
 | one repo somewhere specific | `seance place <repo> 3x2 --screen 2` |
 | that repo's grid pin cleared | `seance place <repo> auto` |
 | a saved layout back | `seance arrange <name>` |
@@ -42,18 +42,22 @@ Read-only, safe any time: `screens`, `reflow`, `contrast`, `session list`, `wher
 | one dormant Claude conversation back | `seance resume <repo> [uuid]` |
 | the displays listed | `seance screens` |
 
-**`arrange` vs `organize` is the distinction to get right.** `arrange` picks the shape *and* the
-display split itself, and deliberately ignores the `*` catch-all placement rule. `organize` takes
-a shape from you and obeys `*` and pinned grids literally. If the user names a grid it is
-`organize` or `place`; if they don't, it is `arrange`.
+**There is one layout pass: `arrange`.** `place` writes the exceptions (repo, display UUID, optional
+grid); `arrange` sends placed repos to their display and balances every other repo over all displays,
+remembering where each went per display setup. A placed repo has its display to itself only when it
+has a grid and the panes to fill it; otherwise the rest share its free room. Two repos placed on one
+display share it and lose their grids, and `arrange` prints a note. `organize` is only the old name
+(since 2.8.0); it used to obey a `*` rule that sent every unplaced repo to `main`. When a repo lands
+somewhere unexpected, list the rules first (`jq .placement ~/.config/seance/state.json`): a forgotten
+`place` is the usual cause.
 
-Neither moves a minimized pane. That is deliberate — ⌘M is the user's park gesture and seance
+It never moves a minimized pane. That is deliberate: ⌘M is the user's park gesture and seance
 never overrides it.
 
 ## Tiling alone is not the job
 
-Per-repo colour is the point, not a side effect. `arrange` and `organize` both perceive, place,
-**and paint**. Never substitute a hand-rolled AppleScript or a one-off tiling script: the panes
+Per-repo colour is the point, not a side effect. `arrange` perceives, places,
+**and paints**. Never substitute a hand-rolled AppleScript or a one-off tiling script: the panes
 come out uncoloured, and the work is not done. If colours look wrong, `seance arrange` repaints
 everything.
 
@@ -63,11 +67,11 @@ everything.
 it answers "why did my panes move?" directly and has repeatedly overturned plausible theories.
 
 ```bash
-grep -n "display set changed\|organized \|known display arrangement\|settled back" \
+grep -n "display set changed\|arranged \|known display arrangement\|settled back" \
   ~/.config/seance/watcher.log | tail -20
 ```
 
-An `organized N/M` line names the shape per display role and lists any panes skipped for being
+An `arranged N/M` line names the shape per display and lists any panes skipped for being
 minimized.
 
 ## When windows move on their own
@@ -95,7 +99,7 @@ like it failed if checked in the pane it was run from.
 
 Type `s` in Alfred; items come from `seance json query "<q>"` on each keystroke. Grammar:
 `s <repo>`, `s <repo> 3x2 1`, `s org 3x2`, `s arrange save <name>`, `s dark`, `s help`. Repos
-prefix-match, and a leading `organize`/`place`/`arrange` scopes the rest of the query. Reinstall
+prefix-match, and a leading `arrange`/`place`/`org` scopes the rest of the query. Reinstall
 with `seance alfred install` after changing the workflow — it bakes the node PATH in, because
 Alfred runs scripts under a sterile environment.
 

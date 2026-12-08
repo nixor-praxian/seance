@@ -191,11 +191,30 @@ describe("seance CLI (black-box, SEANCE_HOME isolated)", () => {
     });
   });
 
-  it("organize --pin without a grid explains itself", async () => {
+  it("organize --pin points at place, which is how a grid is kept now", async () => {
     await withSeanceDir(async (dir) => {
-      const r = await runSeance(["organize", "--pin"], dir);
+      const r = await runSeance(["organize", "3x2", "--pin"], dir);
       expect(r.exitCode).not.toBe(0);
-      expect(r.stderr).toContain("need a grid");
+      expect(r.stderr).toContain("seance place <repo> 3x2 --screen <n>");
+    });
+  });
+
+  it("arrange --screen without a grid explains itself", async () => {
+    await withSeanceDir(async (dir) => {
+      const r = await runSeance(["arrange", "--screen", "1"], dir);
+      expect(r.exitCode).not.toBe(0);
+      expect(r.stderr).toContain("--screen goes with a grid");
+    });
+  });
+
+  it("json query turns a grid after arrange or org into an arrange with that grid", async () => {
+    await withSeanceDir(async (dir) => {
+      await writeState(dir, SEEDED);
+      for (const q of ["arrange 3x2 1", "org 3x2 1"]) {
+        const r = await runSeance(["json", "query", q], dir);
+        const items = (JSON.parse(r.stdout) as { items: Array<{ arg: string }> }).items;
+        expect(items[0]?.arg).toBe("arrange 3x2 --screen 1");
+      }
     });
   });
 

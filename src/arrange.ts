@@ -1,7 +1,7 @@
 import type { Rect, GridSpec } from "./types.js";
 import type { PlacementRule, PolicyScreen, Role } from "./policy.js";
 import { ruleScreen } from "./policy.js";
-import { readableArea } from "./layouts.js";
+import { growGridToFit, readableArea } from "./layouts.js";
 
 export interface PaneBudget {
   minPaneWidth: number;
@@ -33,7 +33,8 @@ export interface FamilyCount {
 /** `role` is the display's role, or `display <n>` for one beyond the three roles. */
 export type PlacementNote =
   | { kind: "empty-role"; role: string; pinnedElsewhere: string[] }
-  | { kind: "over-capacity"; role: string; panes: number; capacity: number };
+  | { kind: "over-capacity"; role: string; panes: number; capacity: number }
+  | { kind: "shared"; role: string; screen: string; repos: string[] };
 
 /** A family must beat its previous display by this much fill before it moves. */
 const HYSTERESIS = 0.15;
@@ -96,17 +97,21 @@ export function columnsFirst(rect: Rect, n: number, budget: PaneBudget): GridSpe
  *
  * A pinned grid is honoured only when its family has the display to itself,
  * and trimmed to the pane count. A pin smaller than the count is ignored.
+ * A grid the user names for this run (`asked`) wins over both, grown when it
+ * is too small for the panes and trimmed when it is too big.
  */
 export function layoutScreen(
   screen: Rect,
   families: FamilyRequest[],
   budget: PaneBudget,
+  asked?: GridSpec,
 ): ScreenLayout {
   const total = families.reduce((sum, f) => sum + f.count, 0);
   const only = families.length === 1 ? families[0]! : undefined;
   const pin = only?.grid && only.grid.cols * only.grid.rows >= total ? only.grid : undefined;
-  const grid = pin
-    ? { cols: Math.min(pin.cols, total), rows: Math.ceil(total / Math.min(pin.cols, total)) }
+  const shape = asked && total > 0 ? growGridToFit(asked, total) : pin;
+  const grid = shape
+    ? { cols: Math.min(shape.cols, total), rows: Math.ceil(total / Math.min(shape.cols, total)) }
     : columnsFirst(screen, total, budget);
   const cells = tileFill(readableArea(screen, grid.cols, budget.maxPaneWidth ?? 0), grid, total);
   let at = 0;
@@ -157,15 +162,17 @@ export function screenKeyForRect(rect: Rect, screens: PolicyScreen[]): string {
  * everything else balances by fill ratio, largest family first, over every
  * connected display (`screens`; the three roles alone when omitted).
  *
- * A display that holds a pinned repo is reserved for pinned repos: pinning
- * mercury to a screen means "mercury's screen", and balancing the rest onto it
- * because it looked emptiest is exactly what the pin was for. Only when every
- * display holds a pin does balancing fall back to all of them.
+ * A placed repo keeps its display to itself only when it was given a grid and
+ * has the panes to fill it: "mercury 4x1 on that screen" is a shape for the
+ * whole screen. A bare tie, or a grid the repo no longer fills, leaves room,
+ * and the rest balance into it. Closing every display that held any placed
+ * repo crushed the unplaced repos onto whatever was left (six panes at the
+ * width floor beside a laptop holding one). Only when every display is closed
+ * does balancing fall back to all of them. Two repos placed on one display
+ * share it, and a `shared` note says so: neither keeps its grid there.
  *
- * A `"*"` rule is deliberately ignored here. `ensurePolicy` seeds one for every
- * user, so honouring it would make balancing structurally impossible — that
- * catch-all is what `organize` obeys, and declining to obey it is the whole
- * difference between the two verbs.
+ * A `"*"` rule is ignored. `ensurePolicy` seeds one for every user, and
+ * honouring it would send every unplaced repo to one display.
  *
  * `autoPlacement` remembers a role where the display has one, since a role is
  * re-derived from live geometry, and the display key (UUID) otherwise.
@@ -189,6 +196,7 @@ export function assignFamilies(
     capacity: number;
     load: number;
     repos: string[];
+    placed: string[];
     reserved: boolean;
   }
 
@@ -202,6 +210,7 @@ export function assignFamilies(
       capacity: displayCapacity(screen.rect, budget),
       load: 0,
       repos: [],
+      placed: [],
       reserved: false,
     });
   };
@@ -234,7 +243,8 @@ export function assignFamilies(
     const target = targets.find((t) => t.screen.key === screen.key) ?? targets[0]!;
     target.load += family.count;
     target.repos.push(family.repo);
-    target.reserved = true;
+    target.placed.push(family.repo);
+    if (rule.grid && family.count >= rule.grid.cols * rule.grid.rows) target.reserved = true;
   }
 
   const open = targets.some((t) => !t.reserved) ? targets.filter((t) => !t.reserved) : targets;
@@ -244,7 +254,11 @@ export function assignFamilies(
     return screen ? open.find((t) => t.screen.key === screen.key) : undefined;
   };
 
+  // Where arrange put a repo is forgotten while the repo is placed. Kept, it
+  // came back on unpin from whenever arrange last placed the repo, sometimes
+  // months stale, and held it there through the hysteresis band.
   const nextAuto: Record<string, string> = { ...autoPlacement };
+  for (const repo of pinned.keys()) delete nextAuto[repo];
   const free = families
     .filter((f) => !pinned.has(f.repo))
     .sort((a, b) => b.count - a.count || compareStrings(a.repo, b.repo));
@@ -272,6 +286,9 @@ export function assignFamilies(
   const pinnedRepos = [...pinned.keys()].sort(compareStrings);
   const notes: PlacementNote[] = [];
   for (const target of targets) {
+    if (target.placed.length > 1) {
+      notes.push({ kind: "shared", role: target.label, screen: target.screen.key, repos: [...target.placed] });
+    }
     if (target.repos.length === 0) {
       notes.push({ kind: "empty-role", role: target.label, pinnedElsewhere: pinnedRepos });
     }

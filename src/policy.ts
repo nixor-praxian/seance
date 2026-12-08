@@ -116,37 +116,44 @@ function compareStrings(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-export function placePanes(
-  panes: LivePane[],
+/**
+ * The rule `place` writes. Naming a display ties the repo to it. Without one the
+ * repo keeps the tie it already has, so `place <repo> auto` forgets the grid and
+ * nothing else (it used to fall back to the main display and quietly move the
+ * repo there on the next arrange). A repo with no rule yet is tied to `target`,
+ * which the caller resolves to the display its panes are on.
+ */
+export function placedRule(
+  repo: string,
+  existing: PlacementRule | undefined,
+  target: { key: string; role: Role },
+  named: boolean,
+  grid: GridSpec | undefined,
+): PlacementRule {
+  const keep = existing !== undefined && !named;
+  const display = keep ? existing.display : target.key;
+  return {
+    repo,
+    role: keep ? existing.role : target.role,
+    ...(display !== undefined ? { display } : {}),
+    ...(grid ? { grid } : {}),
+  };
+}
+
+/** Repos other than `except` placed on display `key`, leaving out ties to a display that isn't connected. */
+export function placedOn(
   rules: PlacementRule[],
+  key: string,
   roles: Map<Role, PolicyScreen>,
-  home: string,
-  screens: PolicyScreen[] = [],
-): Map<string, LivePane[]> {
-  const placed = panes.map((pane) => {
-    const repo = repoOf(pane.cwd, home);
-    const matchIndex = rules.findIndex((r) => r.repo === repo || r.repo === "*");
-    const rule: PlacementRule = rules[matchIndex] ?? { repo, role: "main" };
-    return {
-      pane,
-      repo,
-      ruleIndex: matchIndex === -1 ? rules.length : matchIndex,
-      screenKey: ruleScreen(rule, roles, screens).key,
-    };
-  });
-  placed.sort(
-    (a, b) =>
-      a.ruleIndex - b.ruleIndex ||
-      compareStrings(a.repo, b.repo) ||
-      compareStrings(a.pane.ttyPath, b.pane.ttyPath),
-  );
-  const grouped = new Map<string, LivePane[]>();
-  for (const { screenKey, pane } of placed) {
-    const list = grouped.get(screenKey);
-    if (list) list.push(pane);
-    else grouped.set(screenKey, [pane]);
-  }
-  return grouped;
+  screens: PolicyScreen[],
+  except: string,
+): string[] {
+  const connected = new Set(screens.map((s) => s.key));
+  return rules
+    .filter((r) => r.repo !== "*" && r.repo !== except)
+    .filter((r) => r.display === undefined || connected.has(r.display))
+    .filter((r) => ruleScreen(r, roles, screens).key === key)
+    .map((r) => r.repo);
 }
 
 export function autoGrid(n: number, screenWidth: number, minPaneWidth: number): GridSpec {

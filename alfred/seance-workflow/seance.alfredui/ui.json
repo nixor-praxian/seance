@@ -98,7 +98,7 @@
                 {
                   "type": "button",
                   "text": "Arrange",
-                  "tooltip": "Group panes by repo across every display",
+                  "tooltip": "Placed repos on their display, the rest spread over every display",
                   "events": [
                     {
                       "triggers": "actioned",
@@ -128,39 +128,6 @@
                     }
                   ],
                   "shortcut": "⌘↩"
-                },
-                {
-                  "type": "button",
-                  "text": "Organize",
-                  "tooltip": "Tile by your pinned grids and placement rules",
-                  "events": [
-                    {
-                      "triggers": "actioned",
-                      "action": [
-                        {
-                          "type": "json",
-                          "src": {
-                            "update": {
-                              "ids": {
-                                "status": {
-                                  "text": "Organizing…"
-                                }
-                              }
-                            }
-                          }
-                        },
-                        {
-                          "type": "script",
-                          "src": "scripts/panel",
-                          "args": [
-                            "do",
-                            "organize"
-                          ],
-                          "async": true
-                        }
-                      ]
-                    }
-                  ]
                 },
                 {
                   "type": "button",
@@ -260,7 +227,7 @@
                 {
                   "type": "button",
                   "text": "Unpin",
-                  "tooltip": "Release this repo's screen tie and grid so Arrange places it with the rest",
+                  "tooltip": "Forget this repo's display and grid, so Arrange spreads it with the rest",
                   "events": [
                     {
                       "triggers": "actioned",

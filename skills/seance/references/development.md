@@ -49,7 +49,7 @@ The Alfred workflow is a *copy* under `~/Library/Application Support/Alfred/...`
 
 5. **Minimized panes must be excluded before `setWindowBounds`, not after.** That function focuses
    each target to migrate it across Spaces, and focusing a minimized window restores it from the
-   Dock. Both `arrange` and `organize` call `splitByVisibility` for this reason.
+   Dock. `arrange` calls `splitByVisibility` for this reason.
 
 6. **The watcher never starts an `osascript` per pass.** WindowServer leaks about two Mach ports
    per closed client connection; the old 2.4 s screen poll exhausted it in about a week and macOS

@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   appTally,
   emptyMemory,
+  frameNear,
   leaveSetup,
   parseWindowsLine,
   pickLayout,
@@ -132,5 +133,14 @@ describe("parseWindowsLine", () => {
 describe("appTally", () => {
   it("counts windows per app, most first", () => {
     expect(appTally([{ app: "Notes" }, { app: "Safari" }, { app: "Safari" }])).toBe("Safari ×2, Notes");
+  });
+});
+
+describe("frameNear", () => {
+  const want = { x: 883, y: -2130, width: 640, height: 1050 };
+  it("counts a window put back only when its size took as well as its origin", () => {
+    expect(frameNear({ ...want, width: 346, height: 1043 }, want, 40)).toBe(false);
+    expect(frameNear({ ...want, x: 890, height: 1031 }, want, 40)).toBe(true);
+    expect(frameNear(undefined, want, 40)).toBe(false);
   });
 });

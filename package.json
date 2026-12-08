@@ -1,12 +1,19 @@
 {
   "name": "seance",
-  "version": "2.7.0",
+  "version": "2.8.0",
   "description": "Summonable workspace for Ghostty on macOS: auto-organize panes by repo, per-project colors, Alfred palette, self-healing watcher.",
   "repository": {
     "type": "git",
     "url": "https://github.com/nixor-praxian/seance.git"
   },
-  "keywords": ["ghostty", "macos", "window-management", "terminal", "alfred", "tiling"],
+  "keywords": [
+    "ghostty",
+    "macos",
+    "window-management",
+    "terminal",
+    "alfred",
+    "tiling"
+  ],
   "type": "module",
   "bin": {
     "seance": "./bin/seance.mjs"

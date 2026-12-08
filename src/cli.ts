@@ -8,6 +8,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import {
   appTally,
+  frameNear,
   leaveSetup,
   pickLayout,
   pinRestorePoint,
@@ -29,11 +30,11 @@ import {
   assignThemes,
   autoGrid,
   computeRoles,
-  placePanes,
+  placedOn,
+  placedRule,
   repoOf,
   ruleScreen,
   type IdentityEntry,
-  type LivePane,
   type PlacementRule,
   type PolicyScreen,
   type Role,
@@ -996,7 +997,7 @@ export async function run(argv: string[]): Promise<void> {
   program
     .command("min-width [px]")
     .description(
-      "Narrowest column arrange and organize will make before wrapping to a new row. Lower it for more columns per display.",
+      "Narrowest column arrange will make before wrapping to a new row. Lower it for more columns per display.",
     )
     .action(async (px: string | undefined) => {
       const state = await loadState();
@@ -1019,7 +1020,7 @@ export async function run(argv: string[]): Promise<void> {
   program
     .command("max-width [px]")
     .description(
-      'Widest column arrange, organize and place will make. A lone pane gets this width, centred, instead of the whole display. "off" fills the display.',
+      'Widest column arrange and place will make. A lone pane gets this width, centred, instead of the whole display. "off" fills the display.',
     )
     .action(async (px: string | undefined) => {
       const state = await loadState();
@@ -1110,52 +1111,25 @@ export async function run(argv: string[]): Promise<void> {
       if (mode !== undefined) console.log("a running watcher picks this up on its next pass");
     });
 
-  // ── organize (seance 2.0: perception + policy, docs/vision.md) ───
+  // ── arrange (perceive → distribute → tile → paint) ───────────────
   program
-    .command("organize [grid]")
+    .command("arrange [target]")
     .description(
-      'Perceive every live pane, derive repo identity, place by policy, tile, and paint. Idempotent. Pass a grid ("seance organize 3x2") to force that shape this run; "auto" clears every pinned grid.',
+      'Lay out every pane that isn\'t minimized. Repos you placed with `place` go to their display; every other repo is spread over all your displays, where it fits best, and goes back to the same display next time. Each display gets columns, unless you name a grid: "seance arrange 3x2". `arrange <name>` applies a saved arrangement instead.',
     )
-    .option("--screen <n>", "apply the grid to one display only (see `seance screens`)", (v) => Number(v))
-    .option("--pin", "remember the grid as policy instead of applying it for this run only")
-    .action(async (gridArg: string | undefined, opts: { screen?: number; pin?: boolean }) => {
-      if (gridArg === undefined) {
-        if (opts.screen !== undefined || opts.pin) {
-          throw new Error("--screen and --pin need a grid: \"seance organize 3x2 --pin\"");
-        }
-        await runOrganize();
-        return;
-      }
-      if (gridArg.toLowerCase() === "auto") {
-        const state = await loadState();
-        ensurePolicy(state);
-        const cleared = state.placement!.filter((r) => r.grid).map((r) => r.repo);
-        state.placement = state.placement!.map(({ grid: _grid, ...rest }) => rest);
-        await saveState(state);
-        console.log(cleared.length > 0 ? `grid pins cleared: ${cleared.join(", ")}` : "no grid pins to clear");
-        await runOrganize();
-        return;
-      }
-      await runOrganize({
-        grid: parseGrid(gridArg),
-        ...(opts.screen !== undefined ? { screen: opts.screen } : {}),
-        ...(opts.pin ? { pin: true } : {}),
-      });
-    });
-
-  // ── arrange (automatic: perceive → distribute → tile → paint) ────
-  program
-    .command("arrange [name]")
-    .description(
-      "Group every active (non-minimized) pane by repo, spread the repos across every connected display, tile each one into a shape that suits that display, and paint. Takes no shape — use `organize` for that. `arrange <name>` applies a saved arrangement.",
-    )
-    .option("--save <name>", "record where the windows are now as a named arrangement, moving nothing")
+    .option("--screen <n>", "use the grid you named on this display only (see `seance screens`)", (v) => Number(v))
+    .option("--save <name>", "record which display each repo is on now as a named arrangement, moving nothing")
     .option("--in-place", "keep every pane on the display it is on now, and tile each display")
-    .action(async (name: string | undefined, opts: { save?: string; inPlace?: boolean }) => {
+    .action(async (target: string | undefined, opts: { screen?: number; save?: string; inPlace?: boolean }) => {
       const state = await loadState();
       ensurePolicy(state);
+      const grid = target !== undefined ? tryParseGrid(target) : undefined;
+      const name = grid ? undefined : target;
       if (name !== undefined && opts.save !== undefined) {
         throw new Error('arrange --save takes the name itself: "seance arrange --save <name>"');
+      }
+      if (opts.screen !== undefined && !grid) {
+        throw new Error('--screen goes with a grid: "seance arrange 3x2 --screen 1"');
       }
       if (name !== undefined && !state.arrangements?.[name]) {
         const known = Object.keys(state.arrangements ?? {}).sort();
@@ -1165,8 +1139,41 @@ export async function run(argv: string[]): Promise<void> {
       }
       await runArrange(state, {
         ...(name !== undefined ? { name } : {}),
+        ...(grid ? { grid } : {}),
+        ...(opts.screen !== undefined ? { gridScreen: opts.screen } : {}),
         ...(opts.save !== undefined ? { save: opts.save } : {}),
         ...(opts.inPlace ? { inPlace: true } : {}),
+      });
+    });
+
+  // ── organize: the old name for arrange ───────────────────────────
+  program
+    .command("organize [grid]")
+    .description(
+      'Old name for arrange, kept so existing habits keep working: "seance organize 3x2" is "seance arrange 3x2". "auto" forgets every saved grid, then arranges.',
+    )
+    .option("--screen <n>", "use the grid on this display only (see `seance screens`)", (v) => Number(v))
+    .option("--pin", "gone: pin a repo's grid with seance place <repo> <grid> --screen <n>")
+    .action(async (gridArg: string | undefined, opts: { screen?: number; pin?: boolean }) => {
+      if (opts.pin) {
+        throw new Error('--pin is gone: to keep a repo in a grid, run "seance place <repo> 3x2 --screen <n>"');
+      }
+      const state = await loadState();
+      ensurePolicy(state);
+      if (gridArg !== undefined && gridArg.toLowerCase() === "auto") {
+        const cleared = state.placement!.filter((r) => r.grid).map((r) => r.repo);
+        state.placement = state.placement!.map(({ grid: _grid, ...rest }) => rest);
+        await saveState(state);
+        console.log(cleared.length > 0 ? `grid pins cleared: ${cleared.join(", ")}` : "no grid pins to clear");
+        await runArrange(state, {});
+        return;
+      }
+      if (opts.screen !== undefined && gridArg === undefined) {
+        throw new Error('--screen goes with a grid: "seance organize 3x2 --screen 1"');
+      }
+      await runArrange(state, {
+        ...(gridArg !== undefined ? { grid: parseGrid(gridArg) } : {}),
+        ...(opts.screen !== undefined ? { gridScreen: opts.screen } : {}),
       });
     });
 
@@ -1211,9 +1218,9 @@ export async function run(argv: string[]): Promise<void> {
   program
     .command("place <repo> <grid>")
     .description(
-      'Pin a repo\'s grid + display and tile it now: "seance place zephyr 3x3 --screen 1". Grid "auto" clears the pin. Organize honours pins from then on.',
+      'Keep a repo on one display, in one grid, and tile it there now: "seance place zephyr 3x2 --screen 1". arrange keeps it there from then on. Without --screen it stays on the display it is tied to, or the one it is on. Grid "auto" forgets the grid and keeps the display; "seance unpin" forgets both. Give each placed repo its own display: two placed on one display share it and lose their grids.',
     )
-    .option("--screen <n>", "target display index (see `seance screens`)", (v) => Number(v))
+    .option("--screen <n>", "the display to keep it on (see `seance screens`)", (v) => Number(v))
     .action(async (repoArg: string, gridArg: string, opts: { screen?: number }) => {
       const state = await loadState();
       ensurePolicy(state);
@@ -1228,16 +1235,18 @@ export async function run(argv: string[]): Promise<void> {
       const policyScreens = toPolicyScreens(screens);
       const roles = computeRoles(policyScreens);
 
+      const existing = state.placement!.find((r) => r.repo === repoArg);
       let target: PolicyScreen;
       if (opts.screen !== undefined) {
         const s = policyScreens[opts.screen];
         if (!s) {
-          throw new Error(`no display #${opts.screen} — see "seance screens"`);
+          throw new Error(`no display #${opts.screen}: see "seance screens"`);
         }
         target = s;
+      } else if (existing) {
+        target = ruleScreen(existing, roles, policyScreens);
       } else {
-        const existing = state.placement!.find((r) => r.repo === repoArg || r.repo === "*");
-        target = ruleScreen(existing ?? { repo: repoArg, role: "main" }, roles, policyScreens);
+        target = await displayHolding(panes, policyScreens);
       }
       const role = [...roles.entries()].find(([, s]) => s.key === target.key)?.[0] ?? "main";
 
@@ -1250,12 +1259,7 @@ export async function run(argv: string[]): Promise<void> {
       }
 
       state.placement = [
-        {
-          repo: repoArg,
-          role,
-          ...(opts.screen !== undefined ? { display: target.key } : {}),
-          ...(grid ? { grid } : {}),
-        },
+        placedRule(repoArg, existing, { key: target.key, role }, opts.screen !== undefined, grid),
         ...state.placement!.filter((r) => r.repo !== repoArg),
       ];
 
@@ -1268,10 +1272,17 @@ export async function run(argv: string[]): Promise<void> {
 
       const screenIdx = screens[policyScreens.indexOf(target)]!.index;
       console.log(
-        `placed ${placed.length}/${panes.length} ${repoArg} pane(s) as ${g.cols}x${g.rows} on display ${screenIdx} (${role})${grid ? " — pinned" : " — pin cleared"}`,
+        `placed ${placed.length}/${panes.length} ${repoArg} pane(s) as ${g.cols}x${g.rows} on display ${screenIdx}, ${grid ? "kept there in that grid" : "kept there, grid forgotten"}`,
       );
       if (stranded.length > 0) {
         console.log(`stranded: ${stranded.map((t) => t.replace(/^\/dev\//, "")).join(", ")}`);
+      }
+      const sharing = placedOn(state.placement, target.key, roles, policyScreens, repoArg);
+      if (sharing.length > 0) {
+        console.log(
+          `note: ${sharing.join(", ")} ${sharing.length > 1 ? "are" : "is"} placed on display ${screenIdx} too, so they share it and ${sharing.length > 1 ? "none" : "neither"} keeps its grid there.` +
+            ` Give each its own display: seance place <repo> <grid> --screen <n>, or seance unpin <repo>.`,
+        );
       }
     });
 
@@ -1314,9 +1325,9 @@ export async function run(argv: string[]): Promise<void> {
         {
           uid: "arrange",
           title: "Arrange",
-          subtitle: `group ${live.length} pane(s) by repo across every display, skip minimized`,
+          subtitle: `${live.length} pane(s): placed repos on their display, the rest spread over every display`,
           arg: "arrange",
-          match: "arrange auto tile layout reflow",
+          match: "arrange organize tidy auto tile layout reflow",
         },
         {
           uid: "back",
@@ -1325,19 +1336,13 @@ export async function run(argv: string[]): Promise<void> {
           arg: "back --notify",
           match: "put back windows return display reconnect replug",
         },
-        {
-          uid: "organize",
-          title: "Organize",
-          subtitle: `perceive → place → paint ${live.length} pane(s) across ${byRepo.size} repo(s)`,
-          arg: "organize",
-        },
       ];
       for (const [name, rules] of Object.entries(state.arrangements ?? {})) {
         const pins = rules.filter((r) => r.repo !== "*").map((r) => `${r.repo}→${r.role}`);
         items.push({
           uid: `arrange-${name}`,
           title: `Arrange ${name}`,
-          subtitle: pins.length > 0 ? pins.join(", ") : "all repos on main",
+          subtitle: pins.length > 0 ? pins.join(", ") : "no repo tied to a display",
           arg: `arrange ${name}`,
           match: `arrange ${name} ${rules.map((r) => r.repo).join(" ")}`,
         });
@@ -1346,7 +1351,7 @@ export async function run(argv: string[]): Promise<void> {
         items.push({
           uid: `unpin-${rule.repo}`,
           title: `Unpin ${rule.repo}`,
-          subtitle: "release its screen tie and grid; the next arrange places it with the rest",
+          subtitle: "forget its display and grid; the next arrange spreads it with the rest",
           arg: `unpin ${rule.repo}`,
           match: `unpin ${rule.repo} release screen tie`,
         });
@@ -1386,7 +1391,7 @@ export async function run(argv: string[]): Promise<void> {
       items.push({
         uid: "cheatsheet",
         title: "Cheatsheet",
-        subtitle: "how to use seance — commands, palette grammar, troubleshooting",
+        subtitle: "how to use seance: commands, palette grammar, troubleshooting",
         arg: "cheatsheet --alfred",
         match: "cheatsheet help docs readme manual guide howto",
       });
@@ -1422,7 +1427,7 @@ export async function run(argv: string[]): Promise<void> {
             filtered.push({
               uid: `restore-repo-${repo}`,
               title: `Restore ${repo} from ${snapName}`,
-              subtitle: "respawn this repo's missing panes, then organize",
+              subtitle: "respawn this repo's missing panes, then arrange",
               arg: `session restore ${snapName} --repo ${repo}`,
             });
           }
@@ -1443,16 +1448,16 @@ export async function run(argv: string[]): Promise<void> {
         }
       }
 
-      // "organize <repo>" / "place <repo>" with no grid: tile that one repo.
-      // `place <repo> auto` is the only repo-scoped tiling verb there is, so
-      // say plainly that it clears the pin rather than implying a pure reflow.
+      // "place <repo>" (or the old "organize <repo>") with no grid: re-tile that
+      // one repo where it is kept, forgetting its grid. Same command as
+      // "<repo> auto", so it gets the same title.
       if (leadingVerb && /^(?:org(?:anize)?|place)$/.test(leadingVerb) && tokens.length === 2) {
         const repo = [...byRepo.keys()].find((r) => r.startsWith(firstTok));
         if (repo) {
           filtered.unshift({
             uid: "place-auto",
-            title: `Organize ${repo}`,
-            subtitle: `tile this repo's ${byRepo.get(repo)} pane(s) into an auto grid — clears its grid pin`,
+            title: `Place ${repo} auto`,
+            subtitle: placeAutoSubtitle(state, repo, byRepo.get(repo) ?? 0),
             arg: `place ${repo} auto`,
           });
         }
@@ -1464,27 +1469,36 @@ export async function run(argv: string[]): Promise<void> {
         filtered.unshift({
           uid: "arrange-save",
           title: `Save arrangement "${am[1]}"`,
-          subtitle: "record where the windows are now — moves nothing",
+          subtitle: "record which display each repo is on now, moving nothing",
           arg: `arrange --save ${am[1]}`,
         });
       }
 
-      // "org <grid> [display]" grammar: one shape for every pane this run.
-      const om = /^org(?:anize)?\s+(\d+\s*x\s*\d+|auto)(?:\s+(?:display\s*|d)?(\d+))?$/i.exec(
+      // "arrange <grid> [display]" (or the old "org <grid>"): a grid named for this run.
+      const om = /^(?:org(?:anize)?|arr(?:ange)?)\s+(\d+\s*x\s*\d+|auto)(?:\s+(?:display\s*|d)?(\d+))?$/i.exec(
         (query ?? "").trim(),
       );
       if (om) {
         const gridStr = om[1]!.replace(/\s/g, "").toLowerCase();
         const screenPart = om[2] !== undefined ? ` --screen ${om[2]}` : "";
-        filtered.unshift({
-          uid: "organize-grid",
-          title: `Organize ${gridStr}${om[2] !== undefined ? ` on display ${om[2]}` : ""}`,
-          subtitle:
-            gridStr === "auto"
-              ? "clear every pinned grid, back to auto-grid"
-              : "tile every pane into this shape for this run",
-          arg: `organize ${gridStr}${screenPart}`,
-        });
+        filtered.unshift(
+          gridStr === "auto"
+            ? {
+                uid: "organize-grid",
+                title: "Forget every saved grid",
+                subtitle: "clear the grid of every placed repo, then arrange",
+                arg: "organize auto",
+              }
+            : {
+                uid: "organize-grid",
+                title: `Arrange ${gridStr}${om[2] !== undefined ? ` on display ${om[2]}` : ""}`,
+                subtitle:
+                  om[2] !== undefined
+                    ? "this grid on that display for this run; the rest arranged as usual"
+                    : "this grid on every display for this run; repos still spread as usual",
+                arg: `arrange ${gridStr}${screenPart}`,
+              },
+        );
       }
 
       // "[verb] <repo> <grid> [display]" grammar: "zephyr 3x3 1", "zephyr 3x3
@@ -1514,10 +1528,12 @@ export async function run(argv: string[]): Promise<void> {
             title: `Place ${repo} ${applied}${onDisplay}`,
             subtitle:
               grown && wanted && grown !== wanted
-                ? `${gridStr} holds ${wanted.cols * wanted.rows} of ${panes} panes — grown to ${applied}`
+                ? `${gridStr} holds ${wanted.cols * wanted.rows} of ${panes} panes, grown to ${applied}`
                 : applied === "auto"
-                  ? "clear the grid pin, back to auto-grid"
-                  : "pin grid + display as policy, tile now",
+                  ? placeAutoSubtitle(state, repo, panes)
+                  : m[3] !== undefined
+                    ? `keep it on display ${m[3]} in this grid from now on, and tile it now`
+                    : "keep it in this grid on its display from now on, and tile it now",
             arg: `place ${repo} ${applied}${screenPart}`,
           });
         }
@@ -1529,7 +1545,7 @@ export async function run(argv: string[]): Promise<void> {
   program
     .command("watch")
     .description(
-      "Watcher loop: auto-paint new panes with their repo identity; re-organize when the display set changes.",
+      "Watcher loop: paint new panes in their repo's colours, and arrange when a display setup it hasn't laid out appears.",
     )
     .option("--install", "install + start as a launchd agent")
     .option("--uninstall", "stop + remove the launchd agent")
@@ -1544,7 +1560,7 @@ export async function run(argv: string[]): Promise<void> {
   program
     .command("session <verb> [name]")
     .description(
-      'Workspace snapshots. "session save [name]" captures (repo, cwd, claude-resume-uuid) per pane; "session restore [name] [--repo <r>]" respawns what\'s missing and organizes; "session list".',
+      'Workspace snapshots. "session save [name]" captures (repo, cwd, claude-resume-uuid) per pane; "session restore [name] [--repo <r>]" respawns what\'s missing and arranges; "session list".',
     )
     .option("--repo <repo>", "restore only this repo's panes")
     .action(async (verb: string, nameArg: string | undefined, opts: { repo?: string }) => {
@@ -1649,9 +1665,9 @@ export async function run(argv: string[]): Promise<void> {
           console.log(`spawned ${s.label}${s.command ? ` — ${s.command}` : ""}`);
         }
         for (const s of skipped) console.log(`  = ${s}`);
-        console.log(`waiting for ${spawns.length} window(s) to boot, then organizing…`);
+        console.log(`waiting for ${spawns.length} window(s) to boot, then arranging…`);
         await new Promise((r) => setTimeout(r, 4000));
-        await runOrganize();
+        await arrangeAll();
         return;
       }
 
@@ -1682,9 +1698,9 @@ export async function run(argv: string[]): Promise<void> {
         if (!target) throw new Error(`no dormant claude sessions found for ${repo} (${cwd})`);
       }
       await ghostty.spawnWindow(cwd, `claude --resume ${target}`);
-      console.log(`resuming ${repo} ${target.slice(0, 8)}… — organizing once it boots`);
+      console.log(`resuming ${repo} ${target.slice(0, 8)}…, arranging once it boots`);
       await new Promise((r) => setTimeout(r, 4000));
-      await runOrganize();
+      await arrangeAll();
     });
 
   // ── alfred ───────────────────────────────────────────────────────
@@ -1893,13 +1909,6 @@ async function panelJson(status?: string): Promise<object> {
   });
 }
 
-interface OrganizeOverride {
-  grid: GridSpec;
-  /** Display index; absent = every display. */
-  screen?: number;
-  /** Record the grid on the affected repos' placement rules instead of this run only. */
-  pin?: boolean;
-}
 
 interface PaletteItem {
   uid: string;
@@ -2115,111 +2124,6 @@ async function paintPane(
   }
 }
 
-async function runOrganize(override?: OrganizeOverride): Promise<void> {
-  const state = await loadState();
-  ensurePolicy(state);
-  const { live, home } = await perceiveWorld();
-  if (live.length === 0) {
-    console.log("no live Ghostty panes to organize");
-    return;
-  }
-
-  const repos = [...new Set(live.map((p) => p.repo))];
-  const { identity, changes } = assignThemes(repos, state.identity ?? {}, themeRing(state));
-  state.identity = identity;
-
-  const screens = await ghostty.listScreens();
-  const policyScreens = toPolicyScreens(screens);
-  const roles = computeRoles(policyScreens);
-  const roleOf = new Map<string, string>();
-  for (const [role, s] of roles) roleOf.set(s.key, role);
-
-  let forcedKey: string | undefined;
-  if (override?.screen !== undefined) {
-    const s = policyScreens[override.screen];
-    if (!s) throw new Error(`no display #${override.screen} — see "seance screens"`);
-    forcedKey = s.key;
-  }
-
-  // Minimized panes must never reach setWindowBounds: it focuses each target to
-  // migrate it onto the current Space, and focusing a minimized window restores
-  // it from the Dock. `arrange` already excludes them; `organize` is what the
-  // watcher runs on a display change, so without the same exclusion plugging in
-  // a screen un-minimizes everything that was deliberately put away.
-  const { active, minimized, hidden } = await splitByVisibility(live);
-  reportHidden(hidden);
-  const livePanes: LivePane[] = active.map((p) => ({
-    ttyPath: p.ttyPath,
-    cwd: p.cwd,
-    command: p.command,
-  }));
-  const byScreen = placePanes(livePanes, state.placement!, roles, home, policyScreens);
-  const repoByTty = new Map(live.map((p) => [p.ttyPath, p.repo]));
-
-  const plans: Array<{ ttyPath: string; rect: Rect; label?: string }> = [];
-  const summary: string[] = [];
-  const pinTargets = new Map<string, string>();
-  for (const [key, panes] of byScreen) {
-    const screen = policyScreens.find((s) => s.key === key)!;
-    const reposOn = new Set(panes.map((p) => repoByTty.get(p.ttyPath)!));
-    const role = roleOf.get(key) ?? `display ${policyScreens.indexOf(screen)}`;
-    const asked = override && (forcedKey === undefined || forcedKey === key) ? override.grid : undefined;
-    const forced = asked ? growGridToFit(asked, panes.length) : undefined;
-    if (asked && forced && forced !== asked) {
-      console.log(
-        `${panes.length} pane(s) on ${role} don't fit ${asked.cols}x${asked.rows}, using ${forced.cols}x${forced.rows}`,
-      );
-    }
-    if (forced && override?.pin) for (const r of reposOn) pinTargets.set(r, role);
-    const pinned = state.placement!.find((r) => r.grid && reposOn.has(r.repo))?.grid;
-    const grid =
-      forced ??
-      (pinned && panes.length <= pinned.cols * pinned.rows
-        ? pinned
-        : autoGrid(panes.length, screen.rect.width, state.layout!.minPaneWidth));
-    const rects = tile(readableArea(screen.rect, grid.cols, state.layout!.maxPaneWidth ?? 0), grid);
-    panes.forEach((p, i) => {
-      plans.push({ ttyPath: p.ttyPath, rect: rects[i]!, label: repoByTty.get(p.ttyPath)! });
-    });
-    const repoCounts = new Map<string, number>();
-    for (const p of panes) {
-      const r = repoByTty.get(p.ttyPath)!;
-      repoCounts.set(r, (repoCounts.get(r) ?? 0) + 1);
-    }
-    const desc = [...repoCounts.entries()].map(([r, n]) => (n > 1 ? `${r}×${n}` : r)).join(", ");
-    summary.push(`  ${role.padEnd(15)} ${`${grid.cols}x${grid.rows}`.padEnd(5)} ${desc}`);
-  }
-
-  for (const [repo, role] of pinTargets) {
-    const i = state.placement!.findIndex((r) => r.repo === repo);
-    if (i >= 0) state.placement![i] = { ...state.placement![i]!, grid: override!.grid };
-    else state.placement!.unshift({ repo, role: role as PlacementRule["role"], grid: override!.grid });
-  }
-
-  await ghostty.activate();
-  const { placed, stranded, drift, undersized } = await ghostty.setWindowBounds(plans);
-
-  const { painted, appearance } = await paintAll(state, live);
-
-  await saveState(state);
-
-  for (const c of changes) console.log(`theme ${c.reason === "new" ? "assigned" : "reassigned"}: ${c.repo} → ${c.pair}`);
-  console.log(`organized ${placed.length}/${active.length} pane(s), painted ${painted} (${appearance})`);
-  for (const line of summary) console.log(line);
-  reportDrift(drift);
-  reportUndersized(undersized);
-  if (minimized.length > 0) {
-    const repoCounts = new Map<string, number>();
-    for (const p of minimized) repoCounts.set(p.repo, (repoCounts.get(p.repo) ?? 0) + 1);
-    const desc = [...repoCounts.entries()].map(([r, n]) => (n > 1 ? `${r}×${n}` : r)).join(", ");
-    console.log(`minimized (not tiled): ${desc}`);
-  }
-  if (pinTargets.size > 0) {
-    console.log(`grid pinned ${override!.grid.cols}x${override!.grid.rows}: ${[...pinTargets.keys()].join(", ")}`);
-  }
-  await reportStranded(stranded, repoByTty);
-}
-
 async function paintAll(
   state: SeanceState,
   live: WorldPane[],
@@ -2278,6 +2182,9 @@ interface ArrangeOptions {
   save?: string;
   /** Tile each display's panes where they are instead of redistributing. */
   inPlace?: boolean;
+  /** A grid named for this run, on every display or only on display `gridScreen` (an index). */
+  grid?: GridSpec;
+  gridScreen?: number;
   /**
    * The watcher's mode: these ttys are panes that just opened. Only the
    * displays they join are re-tiled, nothing happens if that would move any
@@ -2287,9 +2194,9 @@ interface ArrangeOptions {
 }
 
 /**
- * `arrange` differs from `organize` in what it decides rather than how it acts:
- * it picks the display split and the shape itself, and it only tiles panes that
- * are actually on screen.
+ * The one layout pass. Placed repos go to their display, the rest balance over
+ * every display, and each display gets one grid (columns unless a grid is
+ * named). `organize`, the watcher, `session restore` and `resume` all run it.
  *
  * Note the asymmetry between `live` and `active`: identity assignment and
  * painting run over every live pane (an OSC write reaches a minimized window's
@@ -2320,6 +2227,13 @@ async function runArrange(state: SeanceState, opts: ArrangeOptions): Promise<voi
   const roles = computeRoles(policyScreens);
   const roleOf = new Map<string, Role>();
   for (const [role, s] of roles) roleOf.set(s.key, role);
+  const nameOf = (key: string): string => displayName(key, policyScreens, roleOf);
+  let gridKey: string | undefined;
+  if (opts.gridScreen !== undefined) {
+    const s = policyScreens[opts.gridScreen];
+    if (!s) throw new Error(`no display #${opts.gridScreen}: see "seance screens"`);
+    gridKey = s.key;
+  }
 
   const { active, minimized, hidden } = await splitByVisibility(live);
   reportHidden(hidden);
@@ -2397,7 +2311,8 @@ async function runArrange(state: SeanceState, opts: ArrangeOptions): Promise<voi
       const pin = rule?.grid && pinHome(rule, roles) === key ? rule.grid : undefined;
       return { repo: f.repo, count: f.panes.length, ...(pin ? { grid: pin } : {}) };
     });
-    const layout = layoutScreen(screen.rect, requests, budget);
+    const asked = opts.grid && (gridKey === undefined || gridKey === key) ? opts.grid : undefined;
+    const layout = layoutScreen(screen.rect, requests, budget, asked);
     let panes = 0;
     for (const placement of layout.families) {
       const family = byRepo.get(placement.repo)!;
@@ -2410,7 +2325,7 @@ async function runArrange(state: SeanceState, opts: ArrangeOptions): Promise<voi
       .map((p) => (p.cells.length > 1 ? `${p.repo}×${p.cells.length}` : p.repo))
       .join(", ");
     summary.push(
-      `  ${role.padEnd(15)} ${String(panes).padStart(2)} pane(s)  ${layout.grid.cols}x${layout.grid.rows}  ${repos}`,
+      `  ${nameOf(key).padEnd(24)} ${String(panes).padStart(2)} pane(s)  ${layout.grid.cols}x${layout.grid.rows}  ${repos}`,
     );
   }
 
@@ -2440,8 +2355,41 @@ async function runArrange(state: SeanceState, opts: ArrangeOptions): Promise<voi
     const desc = [...repoCounts.entries()].map(([r, n]) => (n > 1 ? `${r}×${n}` : r)).join(", ");
     console.log(`minimized (not tiled): ${desc}`);
   }
-  for (const note of notes) console.log(formatNote(note));
+  for (const note of notes) console.log(formatNote(note, nameOf));
   await reportStranded(stranded, repoByTty);
+}
+
+/** "display 4 (right)": the index `seance screens` and `--screen` use, plus the role where there is one. */
+function displayName(key: string, screens: PolicyScreen[], roleOf: Map<string, Role>): string {
+  const role = roleOf.get(key);
+  const word = role === "main" ? "main" : role === "external.left" ? "left" : role === "external.right" ? "right" : undefined;
+  return `display ${screens.findIndex((s) => s.key === key)}${word ? ` (${word})` : ""}`;
+}
+
+/** The display holding most of these panes now: where a repo placed without --screen stays. */
+async function displayHolding(panes: WorldPane[], screens: PolicyScreen[]): Promise<PolicyScreen> {
+  const rects = await ghostty.currentRectsByTty(panes.map((p) => ({ ttyPath: p.ttyPath, label: p.repo })));
+  const tally = new Map<string, number>();
+  for (const rect of rects.values()) {
+    const key = screenKeyForRect(rect, screens);
+    tally.set(key, (tally.get(key) ?? 0) + 1);
+  }
+  const best = [...tally.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+  return screens.find((s) => s.key === best) ?? screens.find((s) => s.isMain) ?? screens[0]!;
+}
+
+/** What `place <repo> auto` will do, said in Alfred before the return key. */
+function placeAutoSubtitle(state: SeanceState, repo: string, panes: number): string {
+  const rule = state.placement?.find((r) => r.repo === repo);
+  if (!rule) return `keep its ${panes} pane(s) on the display they're on, tiled in columns`;
+  return rule.grid ? "forget its grid, keep its display, tile it in columns" : "tile it in columns on its display";
+}
+
+/** A full arrange on fresh state: what seance runs on its own (a new display setup, restore, resume). */
+async function arrangeAll(): Promise<void> {
+  const state = await loadState();
+  ensurePolicy(state);
+  await runArrange(state, {});
 }
 
 /**
@@ -2565,13 +2513,17 @@ async function saveArrangement(
   console.log(`saved arrangement "${name}": ${desc || "no resolvable panes"}`);
 }
 
-function formatNote(note: PlacementNote): string {
-  if (note.kind === "over-capacity") {
-    return `  ${note.role}: ${note.panes} panes on a ${note.capacity}-pane display — panes are below the readable floor`;
+function formatNote(note: PlacementNote, nameOf: (key: string) => string): string {
+  if (note.kind === "shared") {
+    return (
+      `  ${nameOf(note.screen)}: ${note.repos.join(" and ")} are ${note.repos.length === 2 ? "both" : "all"} placed here, so they share it and ${note.repos.length === 2 ? "neither" : "none"} keeps its grid.` +
+      ` Give each its own display: seance place <repo> <grid> --screen <n>`
+    );
   }
-  const pinned = note.pinnedElsewhere;
-  if (pinned.length === 0) return `  ${note.role}: empty`;
-  return `  ${note.role}: empty — ${pinned.join(", ")} pinned elsewhere ("seance place <repo> auto" lets one balance)`;
+  if (note.kind === "over-capacity") {
+    return `  ${note.role}: ${note.panes} panes on a ${note.capacity}-pane display, narrower than the readable minimum`;
+  }
+  return `  ${note.role}: empty`;
 }
 
 const WATCHER_PLIST = "com.seance.watcher.plist";
@@ -2712,11 +2664,20 @@ async function runBack(dryRun: boolean): Promise<string[]> {
       out.push(`  ${m.app}${m.title ? ` "${m.title.slice(0, 40)}"` : ""}: ${m.from.x},${m.from.y} → ${m.to.x},${m.to.y} ${m.to.width}x${m.to.height}`);
     }
   } else if (plan.moves.length > 0) {
-    const landed = await ghostty.moveWindows(plan.moves);
-    const missed = plan.moves.filter((m) => {
-      const at = landed.get(m.id);
-      return !at || Math.abs(at.x - m.to.x) > BACK_LANDED_PX || Math.abs(at.y - m.to.y) > BACK_LANDED_PX;
-    });
+    // A window moved to another display often keeps its old size on the first
+    // pass (Ghostty resizes asynchronously), and was counted as put back. So
+    // read again once things settle, move whatever is still off, and judge the
+    // result by origin and size.
+    const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 1000));
+    await ghostty.moveWindows(plan.moves);
+    await settle();
+    const retry = planBack(picked.layout, (await ghostty.readWindows(ids)).windows, signatureFrames(sig));
+    if (retry.moves.length > 0) {
+      await ghostty.moveWindows(retry.moves);
+      await settle();
+    }
+    const now = new Map((await ghostty.readWindows(ids)).windows.map((w) => [w.id, w.frame]));
+    const missed = plan.moves.filter((m) => !frameNear(now.get(m.id), m.to, BACK_LANDED_PX));
     out.push(`Put back ${plan.moves.length - missed.length}.` + (missed.length > 0 ? ` Didn't take: ${appTally(missed)}.` : ""));
   }
   if (plan.offScreen.length > 0) {
@@ -2893,7 +2854,7 @@ async function watchLoop(intervalMs: number): Promise<void> {
                 "watch: known display arrangement — leaving macOS's restore alone (seance reflow always)",
               );
             } else {
-              await runOrganize();
+              await arrangeAll();
               paintedSig.clear();
               await rememberDisplaySet(settled);
             }

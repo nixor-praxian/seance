@@ -82,7 +82,7 @@ defaults read com.runningwithcrayons.Alfred-Preferences syncfolder
 
 ## Some panes aren't painted
 
-A theme pair names a theme Ghostty doesn't ship. Legacy commands stop with this error. `arrange`, `organize` and the watcher skip the pane instead, so the symptom there is `painted N` coming out lower than the pane count. `seance contrast` prints `(theme file not found)` next to any such pair. The names must match files in `/Applications/Ghostty.app/Contents/Resources/ghostty/themes/`, and `seance theme list` shows them.
+A theme pair names a theme Ghostty doesn't ship. Legacy commands stop with this error. `arrange` and the watcher skip the pane instead, so the symptom there is `painted N` coming out lower than the pane count. `seance contrast` prints `(theme file not found)` next to any such pair. The names must match files in `/Applications/Ghostty.app/Contents/Resources/ghostty/themes/`, and `seance theme list` shows them.
 
 ## Window titles flash odd symbols
 

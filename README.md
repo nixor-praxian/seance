@@ -23,7 +23,7 @@ Run `seance arrange` and every Ghostty pane is sorted by the repo it's working i
 - **Automatic layout.** `seance arrange` fills each display with columns (wrapping to a new row only when a column would get too narrow to read), keeps each repo's panes next to each other, and spreads repos across all the screens you have. Minimized panes stay minimized.
 - **A colour per repo.** Each repo gets a light and dark theme pair plus its own background tint, chosen once and kept. Two repos open side by side are kept visibly different.
 - **Contrast repair.** Palette slots too faint to read are corrected before they're painted, so a terminal app can't write white on white.
-- **Pins.** `seance place <repo> 3x2 --screen 2` tiles that repo now and keeps it there on later runs.
+- **Your exceptions.** `seance place <repo> 3x2 --screen 2` keeps that repo on display 2 in a 3x2, and `arrange` leaves it there from then on. Everything you don't place, `arrange` spreads for you.
 - **Display changes.** Screens are tracked by UUID, so a DisplayLink dock that reconnects is recognised. A layout macOS already put back is left alone.
 - **Put it all back.** When a display drops out and macOS piles every window onto the screens left, `seance back` (or `s back` in Alfred) returns every app's windows to where they were, not just Ghostty's.
 - **Sessions.** `seance session save` records each pane's repo, folder and Claude Code conversation, and `seance session restore` brings back whatever is missing.
@@ -52,7 +52,7 @@ Then put `seance` on your `PATH`, and add the two optional pieces:
 
 ```bash
 npm link                 # a global `seance` that points at this checkout
-seance --version         # 2.3.1
+seance --version         # prints the installed version
 seance watch --install   # the background watcher (a launchd agent)
 seance alfred install    # the Alfred palette, keyword `s`
 ```
@@ -81,21 +81,23 @@ Each repo got its own colours, its panes were kept together, and the repos were 
 
 ## Everyday use
 
-`arrange` decides the layout for you. `organize` does the same pass but lets you name the grid.
+Layout is two commands. `place` sets the exceptions: "this repo lives on that display, in this grid". `arrange` does the rest: placed repos go to their display, and every other repo is spread over all your displays where there's the most room, then kept there next time.
 
 ```bash
 seance arrange                       # lay out everything
+seance arrange 3x2                   # the same, with a 3x2 on every display this run
 seance arrange --in-place            # tile each display, but move nothing between displays
 seance arrange --save desk           # remember which display each repo is on, moving nothing
 seance arrange desk                  # put that back later
-seance organize 3x2                  # one grid for every display, this run only
-seance organize 3x2 --screen 1 --pin # that grid on display 1, kept for next time
-seance place myapp 2x2 --screen 1    # tile myapp 2x2 on display 1, and keep it there
-seance place myapp auto              # unpin it
+seance place myapp 2x2 --screen 1    # keep myapp on display 1 in a 2x2, and tile it now
+seance place myapp auto              # forget myapp's grid, keep its display
+seance unpin myapp                   # forget both: arrange spreads it with the rest
 seance focus myapp                   # bring myapp's pane to the front
 seance back                          # a display dropped out: put every app's windows back
 seance screens                       # list displays and their index (from 0)
 ```
+
+A placed repo has its display to itself when it has the panes to fill the grid you gave it. Otherwise the other repos share the room it leaves. Give each placed repo its own display: two placed on one display share it and lose their grids, and `place` and `arrange` both warn when that happens. `seance organize` still works as the old name for `arrange`.
 
 Colours and appearance:
 
@@ -109,7 +111,7 @@ Sessions and Claude Code conversations:
 
 ```bash
 seance session save              # snapshot as "latest"
-seance session restore           # respawn whatever is missing, then organize
+seance session restore           # respawn whatever is missing, then arrange
 seance session restore --repo myapp
 seance resume myapp              # reopen myapp's most recent parked conversation
 ```
@@ -118,7 +120,7 @@ Every command, flag and setting is in the [reference](docs/reference.md).
 
 ## The watcher
 
-`seance watch --install` starts a launchd agent that checks your panes every two seconds. It does four things:
+`seance watch --install` starts a launchd agent that checks your panes every two seconds. It does five things:
 
 - paints a new pane in its repo's colours;
 - lays out a display arrangement it hasn't seen before, after waiting for the screens to settle;
@@ -137,7 +139,7 @@ After `seance alfred install`, type `s` in Alfred:
 | `s arrange` | Arrange everything, or pick a saved arrangement |
 | `s myapp` | Focus myapp, restore it, or resume one of its conversations by title |
 | `s myapp 3x2 1` | Place myapp 3x2 on display 1 |
-| `s org 3x2` | Organize with a 3x2 grid |
+| `s arrange 3x2` | Arrange with a 3x2 on every display (`s org 3x2` still works) |
 | `s dark` | Switch appearance |
 | `s back` | Put every app's windows back where they were before a display dropped out |
 | `s panel` | Open the panel: every display, every pane, the controls |

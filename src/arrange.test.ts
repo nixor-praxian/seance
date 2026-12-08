@@ -191,6 +191,15 @@ describe("layoutScreen", () => {
     expect(three.grid).toEqual({ cols: 2, rows: 2 });
   });
 
+  it("uses a grid named for the run over pins and columns, grown or trimmed to the panes", () => {
+    const twoFamilies = [{ repo: "a", count: 3 }, { repo: "b", count: 4 }];
+    expect(layoutScreen(EXT, twoFamilies, BUDGET, { cols: 2, rows: 2 }).grid).toEqual({ cols: 4, rows: 2 });
+    expect(layoutScreen(EXT, [{ repo: "a", count: 2, grid: { cols: 1, rows: 2 } }], BUDGET, { cols: 3, rows: 2 }).grid).toEqual({
+      cols: 2,
+      rows: 1,
+    });
+  });
+
   it("flags an unreadable grid instead of throwing", () => {
     const layout = layoutScreen(EXT, [fam("a", 25)], BUDGET);
     expect(layout.grid).toEqual({ cols: 5, rows: 5 });
@@ -437,7 +446,7 @@ describe("assignFamilies", () => {
     expect([...byScreen.keys()]).toHaveLength(1);
   });
 
-  it("uses every display, and keeps a pinned repo's display to pinned repos", () => {
+  it("uses every display, and keeps a display to a repo whose grid fills it", () => {
     const top = (key: string, x: number): PolicyScreen => ({
       key,
       rect: { x, y: -2160, width: 1920, height: 1080 },
@@ -447,8 +456,8 @@ describe("assignFamilies", () => {
     const topRight = top("tr", 883);
     const all = [main, topRight, topLeft, left, right];
     const rules: PlacementRule[] = [
-      { repo: "mercury", role: "external.left" },
-      { repo: "zephyr", role: "external.right" },
+      { repo: "mercury", role: "external.left", grid: { cols: 2, rows: 1 } },
+      { repo: "zephyr", role: "external.right", grid: { cols: 2, rows: 1 } },
       { repo: "*", role: "main" },
     ];
     const { byScreen } = assignFamilies(
@@ -462,6 +471,55 @@ describe("assignFamilies", () => {
     expect(byScreen.get("l")!.repos).toEqual(["mercury"]);
     expect(byScreen.get("r")!.repos).toEqual(["zephyr"]);
     for (const key of ["m", "tl", "tr"]) expect(byScreen.get(key)?.repos.length).toBeGreaterThan(0);
+  });
+
+  it("lets the rest into the room a placed repo leaves", () => {
+    // A bare tie, and a grid the repo no longer fills (3x1 with one pane), both
+    // leave room. Closing those displays crushed six unplaced repos onto the
+    // one display left, at the width floor, beside a laptop holding one pane.
+    const rules: PlacementRule[] = [
+      { repo: "mercury", role: "main", grid: { cols: 3, rows: 1 } },
+      { repo: "zephyr", role: "external.left" },
+      { repo: "maple", role: "external.right", grid: { cols: 4, rows: 1 } },
+    ];
+    const { byScreen } = assignFamilies(
+      counts(["mercury", 1], ["zephyr", 1], ["maple", 4], ["a", 1], ["b", 1], ["c", 1], ["d", 1]),
+      rules,
+      {},
+      roles,
+      BUDGET,
+    );
+    expect(byScreen.get("r")!.repos).toEqual(["maple"]);
+    expect(byScreen.get("m")!.repos.length).toBeGreaterThan(1);
+    expect(byScreen.get("l")!.repos.length).toBeGreaterThan(1);
+  });
+
+  it("forgets where it last balanced a repo while that repo is placed", () => {
+    const { autoPlacement } = assignFamilies(
+      counts(["mercury", 2], ["a", 1]),
+      [{ repo: "mercury", role: "external.left" }],
+      { mercury: "external.right", a: "main" },
+      roles,
+      BUDGET,
+    );
+    expect(autoPlacement.mercury).toBeUndefined();
+    expect(autoPlacement.a).toBe("main");
+  });
+
+  it("says so when two repos are placed on one display", () => {
+    const rules: PlacementRule[] = [
+      { repo: "mercury", role: "external.right", grid: { cols: 4, rows: 1 } },
+      { repo: "zephyr", role: "external.right", grid: { cols: 5, rows: 1 } },
+    ];
+    const { byScreen, notes } = assignFamilies(
+      counts(["mercury", 4], ["zephyr", 4], ["a", 1]),
+      rules,
+      {},
+      roles,
+      BUDGET,
+    );
+    expect(byScreen.get("r")!.repos).toEqual(["mercury", "zephyr"]);
+    expect(notes).toContainEqual({ kind: "shared", role: "external.right", screen: "r", repos: ["mercury", "zephyr"] });
   });
 
   it("pins a repo to a display no role reaches", () => {

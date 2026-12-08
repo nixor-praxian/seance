@@ -15,12 +15,12 @@ display changes in the background.
 
 ## Moving windows is disruptive — do it when asked, not to check something
 
-`arrange`, `organize`, `place`, `gather`, `summon`, `session restore` and `resume` **relocate the
+`arrange`, `organize`, `place`, `gather`, `summon`, `back`, `session restore` and `resume` **relocate the
 user's windows**, immediately and with no undo. Never run one to verify a change or to "see what
 happens". Announce before running one that was not directly requested.
 
 Read-only, safe any time: `screens`, `reflow`, `contrast`, `session list`, `where`, `cheatsheet`,
-`json query "<q>"`, and `scripts/doctor.sh` in this skill.
+`json query "<q>"`, `back --dry-run`, and `scripts/doctor.sh` in this skill.
 
 ## Pick the verb
 
@@ -35,6 +35,7 @@ Read-only, safe any time: `screens`, `reflow`, `contrast`, `session list`, `wher
 | this layout remembered | `seance arrange --save <name>` (moves nothing) |
 | to jump to a repo | `seance focus <repo>` |
 | panes stranded on another Space | `seance gather` |
+| every app's windows back after a display dropped out (any app, not just Ghostty) | `seance back` (`--dry-run` to preview, `--save` to remember now) |
 | everything light or dark | `seance appearance light\|dark\|auto` |
 | the workspace snapshotted | `seance session save [name]` |
 | the workspace back after a reboot | `seance session restore [name]` |

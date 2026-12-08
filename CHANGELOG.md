@@ -3,6 +3,27 @@
 Everything that's changed in seance, newest first. The long version of each
 release lives in [`docs/releases/`](docs/releases/).
 
+## 2.7.0 (8 Dec 2026)
+
+Put every app's windows back after a display drops out.
+
+- `seance back` (or `s back` in Alfred) puts every app's windows back
+  where they were on this display setup: browsers, editors, Finder,
+  Ghostty, all of them.
+- Nothing to save first. The watcher remembers each display setup's
+  layout once a minute, from the helper it already runs, and keeps it
+  aside when the setup is left. So the pile-up after a reconnect never
+  overwrites the layout you had.
+- Windows it can't reach (on another Space, minimized, hidden) are listed
+  instead of skipped silently. `--dry-run` shows the moves; `--save`
+  remembers the layout as it is now.
+- The watcher now notices a display being moved, not just added or
+  removed, without waiting for its five-minute safety read.
+
+**Action:** restart the watcher with `seance watch --install`.
+
+[Full notes](docs/releases/2.7.0.md)
+
 ## 2.6.0 (4 Dec 2026)
 
 A panel in Alfred 6 that shows every display and every pane, and reading

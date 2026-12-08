@@ -31,6 +31,10 @@ Every command, the Alfred grammar, the state file and the environment variables.
 | `seance place <repo> <grid> [--screen <n>]` | Tile the repo now and pin its grid and display. With `--screen`, the pin names that exact display (by UUID), so it can reach any screen. |
 | `seance place <repo> auto` | Clear the repo's grid pin. |
 | `seance focus <repo>` | Raise and focus the repo's first live pane. |
+| `seance back` | Put every app's windows back where they were on this display setup. Uses the layout remembered when the setup was last left (or, if it never was, the latest one). Windows on another Space, minimized or hidden are listed, not moved: bring them over and run it again. |
+| `seance back --dry-run` | Print each move, and move nothing. |
+| `seance back --save` | Remember the windows as they are now as this setup's layout. Without the watcher, this is the only way a layout gets remembered. |
+| `seance back --notify` | Also post the result as a notification. The palette uses it. |
 | `seance screens` | List displays: index, display ID, the first 8 characters of the UUID, size, position, and whether each is `main`, `primary` or `external`. |
 
 A `<grid>` is `<cols>x<rows>`: `3x2` is three columns by two rows. A command fails if the grid has fewer cells than the panes it has to hold.
@@ -83,6 +87,7 @@ The 1.x commands still work: `group`, `grid`, `summon`, `gather`, `windows`, `in
 | Type | Result | Enter does |
 |---|---|---|
 | `s` | The full menu | |
+| `s back` | Put windows back | Same as `seance back`, with the result as a notification |
 | `s panel` | Panel | Open the panel (Alfred 6) |
 | `s arrange` | Arrange, plus each saved arrangement | Arrange |
 | `s arrange <name>` | Arrange *name* | Apply that arrangement |
@@ -107,6 +112,7 @@ Everything seance remembers is in `~/.config/seance/state.json` (`seance where` 
 ```text
 ~/.config/seance/
 ├── state.json      rules, colours, saved arrangements and sessions
+├── windows.json    where every app's windows were, per display setup (seance back)
 ├── watcher.log     the watcher's output, if installed
 └── saves/          scripts written by the legacy save command
 ```

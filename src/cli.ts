@@ -7,9 +7,20 @@ import { fileURLToPath } from "node:url";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import {
+  appTally,
+  leaveSetup,
+  pickLayout,
+  pinRestorePoint,
+  planBack,
+  recordLayout,
+  signatureFrames,
+} from "./back.js";
+import {
   ensurePolicy,
   loadState,
+  loadWindowMemory,
   saveState,
+  saveWindowMemory,
   savesDir,
   statePath,
   syncClaudeCodeTheme,
@@ -1159,6 +1170,24 @@ export async function run(argv: string[]): Promise<void> {
       });
     });
 
+  // ── back ──────────────────────────────────────────────────────────
+  program
+    .command("back")
+    .description(
+      "Put every app's windows back where they were before a display dropped out. The watcher remembers the layout of each display setup on its own; this puts it back.",
+    )
+    .option("--dry-run", "show what would move, and move nothing")
+    .option("--save", "remember the windows as they are now as this display setup's layout")
+    .option("--notify", "also post the result as a notification (what Alfred uses)")
+    .action(async (opts: { dryRun?: boolean; save?: boolean; notify?: boolean }) => {
+      const report = opts.save ? await saveLayoutNow() : await runBack(opts.dryRun === true);
+      console.log(report.join("\n"));
+      if (opts.notify) {
+        const text = JSON.stringify(report.join(" ").slice(0, 240));
+        await ghostty.osascript(`display notification ${text} with title "seance back"`).catch(() => undefined);
+      }
+    });
+
   // ── unpin ─────────────────────────────────────────────────────────
   program
     .command("unpin <repo>")
@@ -1288,6 +1317,13 @@ export async function run(argv: string[]): Promise<void> {
           subtitle: `group ${live.length} pane(s) by repo across every display, skip minimized`,
           arg: "arrange",
           match: "arrange auto tile layout reflow",
+        },
+        {
+          uid: "back",
+          title: "Put windows back",
+          subtitle: "every app's windows to where they were before a display dropped out",
+          arg: "back --notify",
+          match: "put back windows return display reconnect replug",
         },
         {
           uid: "organize",
@@ -2634,6 +2670,65 @@ async function rememberDisplaySet(sig: string): Promise<void> {
   await saveState(fresh);
 }
 
+
+function ago(iso: string): string {
+  const mins = Math.round((Date.now() - Date.parse(iso)) / 60_000);
+  if (!Number.isFinite(mins)) return "an unknown time ago";
+  if (mins < 1) return "just now";
+  if (mins < 90) return `${mins} min ago`;
+  if (mins < 36 * 60) return `${Math.round(mins / 60)} h ago`;
+  return `${Math.round(mins / 1440)} days ago`;
+}
+
+async function saveLayoutNow(): Promise<string[]> {
+  const { sig, windows } = await ghostty.snapshotWindows();
+  const layout = { at: new Date().toISOString(), windows };
+  await saveWindowMemory(pinRestorePoint(await loadWindowMemory(), sig, layout));
+  const displays = signatureFrames(sig).length;
+  return [`Remembered ${windows.length} window(s) on ${displays} display(s): ${appTally(windows)}.`];
+}
+
+/** Origin within this, like setWindowBounds: Ghostty rounds a window's size to whole cells. */
+const BACK_LANDED_PX = 40;
+
+async function runBack(dryRun: boolean): Promise<string[]> {
+  const { sig } = await ghostty.readWindows([]);
+  const picked = pickLayout(await loadWindowMemory(), sig);
+  if (!picked) {
+    return [
+      "No layout remembered for this display setup yet.",
+      "The watcher records one a minute after the displays settle (seance watch --install); or remember this one now: seance back --save",
+    ];
+  }
+  const ids = picked.layout.windows.map((w) => w.id);
+  const { windows: live } = await ghostty.readWindows(ids);
+  const plan = planBack(picked.layout, live, signatureFrames(sig));
+  const out = [
+    `Layout from ${ago(picked.layout.at)}${picked.kind === "latest" ? " (this setup's latest; it was never left)" : ""}: ` +
+      `${plan.moves.length} to move, ${plan.inPlace.length} already in place.`,
+  ];
+  if (dryRun) {
+    for (const m of plan.moves) {
+      out.push(`  ${m.app}${m.title ? ` "${m.title.slice(0, 40)}"` : ""}: ${m.from.x},${m.from.y} → ${m.to.x},${m.to.y} ${m.to.width}x${m.to.height}`);
+    }
+  } else if (plan.moves.length > 0) {
+    const landed = await ghostty.moveWindows(plan.moves);
+    const missed = plan.moves.filter((m) => {
+      const at = landed.get(m.id);
+      return !at || Math.abs(at.x - m.to.x) > BACK_LANDED_PX || Math.abs(at.y - m.to.y) > BACK_LANDED_PX;
+    });
+    out.push(`Put back ${plan.moves.length - missed.length}.` + (missed.length > 0 ? ` Didn't take: ${appTally(missed)}.` : ""));
+  }
+  if (plan.offScreen.length > 0) {
+    out.push(
+      `On another Space, minimized or hidden: ${appTally(plan.offScreen)}. Bring them to this Space (Mission Control), then run seance back again.`,
+    );
+  }
+  if (plan.noDisplay.length > 0) out.push(`Their display isn't connected: ${appTally(plan.noDisplay)}.`);
+  if (plan.gone.length > 0) out.push(`Closed since: ${plan.gone.length}.`);
+  return out;
+}
+
 /**
  * How long a new pane's repo must hold still before the watcher places it.
  * The repo comes from the shell's cwd, so a pane opened in ~ and then cd'd
@@ -2652,7 +2747,34 @@ async function watchLoop(intervalMs: number): Promise<void> {
   let lastSnapshot = 0;
   let lastSummary = Date.now();
   const summaryBase = { ...ghostty.osascriptStats, ...ghostty.displayWatchStats };
-  const displays = ghostty.watchDisplays((msg) => console.log(msg));
+  // Every app's layout, per display setup, for `seance back`. The helper only
+  // reports windows when they changed, so this writes a few KB a minute at most.
+  let displaySig = "";
+  let layoutWrites = 0;
+  let memoryQueue = Promise.resolve();
+  const rememberWindows = (e: ghostty.DisplayEvent): void => {
+    memoryQueue = memoryQueue
+      .then(async () => {
+        if (e.kind === "display") {
+          const left = displaySig;
+          displaySig = e.sig;
+          if (!left || left === e.sig) return;
+          const mem = await loadWindowMemory();
+          const next = leaveSetup(mem, left);
+          if (next === mem) return;
+          await saveWindowMemory(next);
+          const kept = next.setups[left]?.restorePoint?.windows.length ?? 0;
+          console.log(`watch: display set changed, kept where ${kept} window(s) were (seance back)`);
+          return;
+        }
+        if (e.sig !== displaySig) return;
+        const layout = { at: new Date().toISOString(), windows: e.windows };
+        await saveWindowMemory(recordLayout(await loadWindowMemory(), e.sig, layout));
+        layoutWrites++;
+      })
+      .catch((err: unknown) => console.error(`watch: window memory: ${(err as Error).message}`));
+  };
+  const displays = ghostty.watchDisplays((msg) => console.log(msg), rememberWindows);
   for (;;) {
     try {
       const state = await loadState();
@@ -2795,8 +2917,10 @@ async function watchLoop(intervalMs: number): Promise<void> {
       const avg = runs > 0 ? Math.round((o.totalMs - summaryBase.totalMs) / runs) : 0;
       console.log(
         `watch: last hour: ${runs} osascript runs, ${o.failures - summaryBase.failures} failed, avg ${avg}ms; ` +
-          `display watcher ${displays.alive() ? "up" : "down"}, ${d.exits - summaryBase.exits} restarts`,
+          `display watcher ${displays.alive() ? "up" : "down"}, ${d.exits - summaryBase.exits} restarts; ` +
+          `window layout saved ${layoutWrites} time(s)`,
       );
+      layoutWrites = 0;
       Object.assign(summaryBase, o, d);
       lastSummary = Date.now();
     }

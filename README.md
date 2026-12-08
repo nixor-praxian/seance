@@ -25,6 +25,7 @@ Run `seance arrange` and every Ghostty pane is sorted by the repo it's working i
 - **Contrast repair.** Palette slots too faint to read are corrected before they're painted, so a terminal app can't write white on white.
 - **Pins.** `seance place <repo> 3x2 --screen 2` tiles that repo now and keeps it there on later runs.
 - **Display changes.** Screens are tracked by UUID, so a DisplayLink dock that reconnects is recognised. A layout macOS already put back is left alone.
+- **Put it all back.** When a display drops out and macOS piles every window onto the screens left, `seance back` (or `s back` in Alfred) returns every app's windows to where they were, not just Ghostty's.
 - **Sessions.** `seance session save` records each pane's repo, folder and Claude Code conversation, and `seance session restore` brings back whatever is missing.
 - **Alfred palette.** Type `s` to arrange, focus a repo or restore a conversation.
 - **Alfred panel.** `s panel` draws every display with each pane in its repo's colour. Click a pane to jump to it, or arrange, unpin and set column widths from there.
@@ -92,6 +93,7 @@ seance organize 3x2 --screen 1 --pin # that grid on display 1, kept for next tim
 seance place myapp 2x2 --screen 1    # tile myapp 2x2 on display 1, and keep it there
 seance place myapp auto              # unpin it
 seance focus myapp                   # bring myapp's pane to the front
+seance back                          # a display dropped out: put every app's windows back
 seance screens                       # list displays and their index (from 0)
 ```
 
@@ -121,7 +123,8 @@ Every command, flag and setting is in the [reference](docs/reference.md).
 - paints a new pane in its repo's colours;
 - lays out a display arrangement it hasn't seen before, after waiting for the screens to settle;
 - leaves a known arrangement alone, so macOS can restore it the way it remembers;
-- takes a rolling `auto` snapshot, so `session restore` works even if you never saved.
+- takes a rolling `auto` snapshot, so `session restore` works even if you never saved;
+- remembers where every app's windows are on each display setup, so `seance back` can put them back after a display drops out.
 
 It never moves windows while you work, and it never squeezes panes onto fewer screens while a dock is still waking up. If you'd rather it never touched geometry, run `seance reflow off`. Its log is `~/.config/seance/watcher.log`.
 
@@ -136,6 +139,7 @@ After `seance alfred install`, type `s` in Alfred:
 | `s myapp 3x2 1` | Place myapp 3x2 on display 1 |
 | `s org 3x2` | Organize with a 3x2 grid |
 | `s dark` | Switch appearance |
+| `s back` | Put every app's windows back where they were before a display dropped out |
 | `s panel` | Open the panel: every display, every pane, the controls |
 | `s help` | Open the cheatsheet |
 

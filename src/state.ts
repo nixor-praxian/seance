@@ -2,11 +2,13 @@ import { promises as fs } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import type { SeanceState } from "./types.js";
+import { emptyMemory, type WindowMemory } from "./back.js";
 import { BUILTIN_THEME_PAIRS } from "./themes.js";
 
 const STATE_DIR = process.env.SEANCE_HOME ?? join(homedir(), ".config", "seance");
 const STATE_FILE = join(STATE_DIR, "state.json");
 const SAVES_DIR = join(STATE_DIR, "saves");
+const WINDOWS_FILE = join(STATE_DIR, "windows.json");
 const CLAUDE_SETTINGS = join(
   process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude"),
   "settings.json",
@@ -107,6 +109,23 @@ export async function saveState(state: SeanceState): Promise<void> {
   const tmp = `${STATE_FILE}.${process.pid}.tmp`;
   await fs.writeFile(tmp, JSON.stringify(state, null, 2), "utf8");
   await fs.rename(tmp, STATE_FILE);
+}
+
+/** Where every app's windows were, per display setup, for `seance back`. */
+export async function loadWindowMemory(): Promise<WindowMemory> {
+  try {
+    const parsed = JSON.parse(await fs.readFile(WINDOWS_FILE, "utf8")) as WindowMemory;
+    return parsed.version === 1 && parsed.setups ? parsed : emptyMemory();
+  } catch {
+    return emptyMemory();
+  }
+}
+
+export async function saveWindowMemory(mem: WindowMemory): Promise<void> {
+  await fs.mkdir(dirname(WINDOWS_FILE), { recursive: true });
+  const tmp = `${WINDOWS_FILE}.${process.pid}.tmp`;
+  await fs.writeFile(tmp, JSON.stringify(mem), "utf8");
+  await fs.rename(tmp, WINDOWS_FILE);
 }
 
 /**

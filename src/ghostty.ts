@@ -5,6 +5,7 @@ import { basename, dirname, join } from "node:path";
 import { homedir } from "node:os";
 import { selectPaneProcesses, worktreeMainRoot, type PaneProcess } from "./policy.js";
 import type { Rect, WindowRef } from "./types.js";
+import { parseWindowsLine, type LiveWindow, type Move, type WindowRecord } from "./back.js";
 import { backoffSize, cocoaFramesToAx, excludeMenuBars, sizeTook, type CocoaRect } from "./layouts.js";
 import type { ThemePalette } from "./themes.js";
 import type { Appearance } from "./themes.js";
@@ -46,34 +47,99 @@ export async function osascript(
  */
 export const osascriptStats = { runs: 0, failures: 0, totalMs: 0 };
 
-// One process for the watcher's lifetime, polling CoreGraphics in-process.
-// It prints the display signature when it changes and an empty heartbeat line
-// otherwise; the heartbeat also kills it with EPIPE once the watcher is gone.
-// The signature has the same shape as screenSignature() in cli.ts, but it is
-// only used to notice a change: the watcher re-reads through listScreens().
-const DISPLAY_WATCH_SCRIPT = `
+// Display signature: `uuid:x,y,w,h` per display, sorted. CoreGraphics bounds
+// are global and top-left, the same space AX positions use. The id list is a C
+// array, which a JXA Ref can't hold (every index past [0] read back as [0], so
+// every display looked like the first) and NSMutableData's bytes aren't
+// written through reliably, hence one malloc'd buffer for the process's life.
+const SIGNATURE_JS = `
   ObjC.import('CoreGraphics'); ObjC.import('ColorSync'); ObjC.import('Foundation');
   ObjC.bindFunction('CGDisplayCreateUUIDFromDisplayID', ['void*', ['unsigned int']]);
   ObjC.bindFunction('CFUUIDCreateString', ['id', ['void*', 'void*']]);
+  ObjC.bindFunction('malloc', ['void*', ['unsigned long']]);
+  ObjC.bindFunction('CGGetActiveDisplayList', ['int', ['unsigned int', 'void*', 'void*']]);
+  const idBuf = $.malloc(4 * 32), countBuf = $.malloc(4);
+  const uint32s = (ptr, count) => {
+    const s = ObjC.unwrap($.NSString.alloc.initWithDataEncoding($.NSData.dataWithBytesLength(ptr, 4 * count), $.NSISOLatin1StringEncoding)) || '';
+    const out = [];
+    for (let i = 0; i < count; i++) {
+      out.push((s.charCodeAt(4 * i) | (s.charCodeAt(4 * i + 1) << 8) | (s.charCodeAt(4 * i + 2) << 16) | (s.charCodeAt(4 * i + 3) << 24)) >>> 0);
+    }
+    return out;
+  };
+  let lastKey = '', lastSig = '';
+  const signature = () => {
+    if ($.CGGetActiveDisplayList(32, idBuf, countBuf) !== 0) return '';
+    const shown = uint32s(idBuf, Math.min(uint32s(countBuf, 1)[0], 32)).map((id) => {
+      const b = $.CGDisplayBounds(id);
+      return [id, b.origin.x + ',' + b.origin.y + ',' + b.size.width + ',' + b.size.height];
+    });
+    const key = shown.map((d) => d.join(':')).join('|');
+    if (key === lastKey) return lastSig;
+    const parts = shown.map(([id, frame]) => {
+      let u = '';
+      try { u = ObjC.unwrap($.CFUUIDCreateString($(), $.CGDisplayCreateUUIDFromDisplayID(id))) || ''; } catch (e) {}
+      return (u || 'id' + id) + ':' + frame;
+    });
+    lastKey = key;
+    lastSig = parts.sort().join('|');
+    return lastSig;
+  };
+`;
+
+// Normal-layer windows as [id, pid, app, x, y, w, h], sorted by id. With
+// `wanted` (a map of ids) it reads every Space and appends onScreen and title;
+// without, it reads what is on screen and drops invisible slivers.
+const WINDOWS_JS = `
+  const windowRows = (wanted) => {
+    const list = ObjC.castRefToObject($.CGWindowListCopyWindowInfo(wanted ? 16 : 17, 0));
+    const rows = [];
+    for (let i = 0; i < list.count; i++) {
+      const w = list.objectAtIndex(i);
+      if (ObjC.unwrap(w.objectForKey('kCGWindowLayer')) !== 0) continue;
+      const id = ObjC.unwrap(w.objectForKey('kCGWindowNumber'));
+      if (wanted && !wanted[id]) continue;
+      const b = w.objectForKey('kCGWindowBounds');
+      const width = ObjC.unwrap(b.objectForKey('Width')), height = ObjC.unwrap(b.objectForKey('Height'));
+      if (!wanted && (width < 40 || height < 40 || !ObjC.unwrap(w.objectForKey('kCGWindowAlpha')))) continue;
+      const row = [id, ObjC.unwrap(w.objectForKey('kCGWindowOwnerPID')), ObjC.unwrap(w.objectForKey('kCGWindowOwnerName')) || '',
+                   ObjC.unwrap(b.objectForKey('X')), ObjC.unwrap(b.objectForKey('Y')), width, height];
+      if (wanted) row.push(ObjC.unwrap(w.objectForKey('kCGWindowIsOnscreen')) ? 1 : 0, ObjC.unwrap(w.objectForKey('kCGWindowName')) || '');
+      rows.push(row);
+    }
+    return rows.sort((a, b) => a[0] - b[0]);
+  };
+`;
+
+/** Seconds the display set must hold still before the helper records windows, and how often it does. */
+const WINDOW_SETTLE_S = 30;
+const WINDOW_EVERY_S = 60;
+
+// One process for the watcher's lifetime, polling CoreGraphics in-process.
+// It prints the display signature when it changes and an empty heartbeat line
+// otherwise; the heartbeat also kills it with EPIPE once the watcher is gone.
+// Once a minute, if the displays have been still for 30s, it also prints the
+// on-screen windows as a `W` line, but only when they differ from the last
+// one: in-process, so recording every app's layout costs no new WindowServer
+// connection (invariant 10). The signature is only used to notice a change and
+// to key the window memory: the watcher re-reads geometry through listScreens().
+const DISPLAY_WATCH_SCRIPT = `
+  ${SIGNATURE_JS}
+  ${WINDOWS_JS}
   const out = $.NSFileHandle.fileHandleWithStandardOutput;
   const emit = (line) => out.writeData($.NSString.alloc.initWithUTF8String(line + '\\n').dataUsingEncoding($.NSUTF8StringEncoding));
-  const signature = () => {
-    const ids = Ref(), n = Ref();
-    $.CGGetActiveDisplayList(32, ids, n);
-    const parts = [];
-    for (let i = 0; i < n[0]; i++) {
-      const b = $.CGDisplayBounds(ids[i]);
-      let u = '';
-      try { u = ObjC.unwrap($.CFUUIDCreateString($(), $.CGDisplayCreateUUIDFromDisplayID(ids[i]))) || ''; } catch (e) {}
-      parts.push((u || 'id' + ids[i]) + ':' + b.origin.x + ',' + b.origin.y + ',' + b.size.width + ',' + b.size.height);
-    }
-    return parts.sort().join('|');
-  };
-  let last = null;
-  for (;;) {
+  let last = null, still = 0, lastWindows = '';
+  for (let tick = 0; ; tick++) {
     const sig = signature();
+    if (sig === last) still++; else { still = 0; lastWindows = ''; }
     emit(sig === last ? '' : sig);
     last = sig;
+    if (still >= ${WINDOW_SETTLE_S} && tick % ${WINDOW_EVERY_S} === 0) {
+      try {
+        const rows = JSON.stringify(windowRows(null));
+        if (rows !== lastWindows) { lastWindows = rows; emit('W {"s":' + JSON.stringify(sig) + ',"w":' + rows + '}'); }
+      } catch (e) {}
+    }
     $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(1));
   }
 `;
@@ -95,7 +161,11 @@ export interface DisplayWatch {
  * per poll. Restarts the helper with backoff when it exits, and kills it when
  * it stops sending heartbeats.
  */
-export function watchDisplays(log: (msg: string) => void): DisplayWatch {
+export type DisplayEvent =
+  | { kind: "display"; sig: string }
+  | { kind: "windows"; sig: string; windows: WindowRecord[] };
+
+export function watchDisplays(log: (msg: string) => void, onEvent?: (e: DisplayEvent) => void): DisplayWatch {
   let child: ChildProcess | undefined;
   let changed = false;
   let lastLine = 0;
@@ -115,7 +185,16 @@ export function watchDisplays(log: (msg: string) => void): DisplayWatch {
       lastLine = Date.now();
       const lines = (partial + chunk).split("\n");
       partial = lines.pop() ?? "";
-      if (lines.some((l) => l.length > 0)) changed = true;
+      for (const line of lines) {
+        if (!line) continue;
+        const recorded = parseWindowsLine(line);
+        if (recorded) {
+          onEvent?.({ kind: "windows", ...recorded });
+          continue;
+        }
+        changed = true;
+        onEvent?.({ kind: "display", sig: line });
+      }
     });
     let stderr = "";
     proc.stderr?.setEncoding("utf8");
@@ -695,6 +774,132 @@ export interface ScreenInfo {
   isMain: boolean;
   /** The screen at Cocoa origin (0,0) — carries the menu bar. */
   isPrimary: boolean;
+}
+
+/**
+ * Every app's on-screen windows right now, keyed by the display signature the
+ * watcher's helper records them under.
+ */
+export async function snapshotWindows(): Promise<{ sig: string; windows: WindowRecord[] }> {
+  const raw = await osascript(`${SIGNATURE_JS} ${WINDOWS_JS} 'W ' + JSON.stringify({ s: signature(), w: windowRows(null) });`, {
+    language: "JavaScript",
+  });
+  const parsed = parseWindowsLine(raw);
+  if (!parsed) throw new Error("could not read the window list from CoreGraphics");
+  return parsed;
+}
+
+/**
+ * The windows with these ids, on any Space, with whether each is on screen
+ * and its title (empty without Screen Recording permission).
+ */
+export async function readWindows(ids: number[]): Promise<{ sig: string; windows: LiveWindow[] }> {
+  const wanted = JSON.stringify(Object.fromEntries(ids.map((id) => [id, 1])));
+  const raw = await osascript(`${SIGNATURE_JS} ${WINDOWS_JS} JSON.stringify({ s: signature(), w: windowRows(${wanted}) });`, {
+    language: "JavaScript",
+  });
+  const parsed = JSON.parse(raw) as { s: string; w: [number, number, string, number, number, number, number, number, string][] };
+  return {
+    sig: parsed.s,
+    windows: parsed.w.map(([id, pid, app, x, y, width, height, on, title]) => ({
+      id,
+      pid,
+      app,
+      frame: { x, y, width, height },
+      onScreen: on === 1,
+      ...(title ? { title } : {}),
+    })),
+  };
+}
+
+const asString = (s: string): string => `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/[\r\n]/g, " ")}"`;
+
+/**
+ * Move other apps' windows through System Events. AX can't tell us a window's
+ * CGWindowID, so each window is found by its current frame (title breaks a
+ * tie between twins) and found again after every set: some apps bring a moved
+ * window to the front, which renumbers `window i` (invariant 2). Position,
+ * size, then position again, because an app may clamp the size to the display
+ * the window was on. Returns where each window ended up; a window AX could not
+ * find is missing from the result.
+ */
+export async function moveWindows(moves: Move[]): Promise<Map<number, Rect>> {
+  const byPid = new Map<number, Move[]>();
+  for (const m of moves) byPid.set(m.pid, [...(byPid.get(m.pid) ?? []), m]);
+  const blocks = [...byPid].map(([pid, ms]) => {
+    const steps = ms.map((m) => {
+      const t = asString(m.title ?? "");
+      const { from: f, to } = m;
+      return `
+      set i to my locate(p, ${f.x}, ${f.y}, ${f.width}, ${f.height}, ${t}, 4)
+      if i > 0 then
+        try
+          tell application "System Events" to set position of window i of p to {${to.x}, ${to.y}}
+          set i to my locate(p, ${to.x}, ${to.y}, ${f.width}, ${f.height}, ${t}, 400)
+          if i > 0 then tell application "System Events" to set size of window i of p to {${to.width}, ${to.height}}
+          set i to my locate(p, ${to.x}, ${to.y}, ${to.width}, ${to.height}, ${t}, 400)
+          if i > 0 then
+            tell application "System Events"
+              set position of window i of p to {${to.x}, ${to.y}}
+              set q to position of window i of p
+              set z to size of window i of p
+            end tell
+            set out to out & "${m.id} " & (item 1 of q) & " " & (item 2 of q) & " " & (item 1 of z) & " " & (item 2 of z) & linefeed
+          end if
+        end try
+      end if`;
+    });
+    return `
+    try
+      tell application "System Events" to set p to first process whose unix id is ${pid}
+      ${steps.join("\n")}
+    end try`;
+  });
+  const script = `
+    on gap(a, b)
+      if a > b then return a - b
+      return b - a
+    end gap
+
+    on locate(p, fx, fy, fw, fh, t, limit)
+      tell application "System Events"
+        set ps to position of every window of p
+        set ss to size of every window of p
+        set ns to {}
+        if t is not "" then set ns to name of every window of p
+      end tell
+      set best to 0
+      set bestD to limit + 1
+      repeat with i from 1 to count of ps
+        try
+          set {x, y} to item i of ps
+          set {w, h} to item i of ss
+          set d to (my gap(x, fx)) + (my gap(y, fy)) + (my gap(w, fw)) + (my gap(h, fh))
+          if t is not "" then
+            if (item i of ns) is not t then set d to d + 0.5
+          end if
+          if d < bestD then
+            set best to i
+            set bestD to d
+          end if
+        end try
+      end repeat
+      return best
+    end locate
+
+    set out to ""
+    ${blocks.join("\n")}
+    return out
+  `;
+  const raw = await osascript(script);
+  const landed = new Map<number, Rect>();
+  for (const line of raw.split("\n")) {
+    const [id, x, y, width, height] = line.trim().split(/\s+/).map(Number);
+    if (id !== undefined && height !== undefined && [id, x, y, width, height].every(Number.isFinite)) {
+      landed.set(id, { x: x!, y: y!, width: width!, height: height! });
+    }
+  }
+  return landed;
 }
 
 /**

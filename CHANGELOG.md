@@ -3,6 +3,23 @@
 Everything that's changed in seance, newest first. The long version of each
 release lives in [`docs/releases/`](docs/releases/).
 
+## 2.8.1 (15 Dec 2026)
+
+The watcher no longer moves windows on its own.
+
+- Opening a pane no longer re-tiles the display it opens on. It used to
+  move every pane there to make room, five seconds after the new one
+  appeared. Now the new pane stays where Ghostty put it, in its repo's
+  colours.
+- Plugging in or unplugging a display no longer triggers a layout either.
+  The watcher still remembers each display setup's windows, so
+  `seance back` puts a setup back the way it was whenever you ask.
+- `seance reflow new` or `seance reflow always` turns layouts on display
+  changes back on. New panes are never re-tiled, whatever the setting.
+
+**Action:** restart the watcher with `seance watch --install`. If you set
+`seance reflow new` or `always` yourself, that setting stays.
+
 ## 2.8.0 (8 Dec 2026)
 
 One layout command: `organize` is now another name for `arrange`.

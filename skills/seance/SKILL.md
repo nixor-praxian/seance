@@ -76,15 +76,16 @@ minimized.
 
 ## When windows move on their own
 
-The watcher reacts to display changes. `seance reflow` reports and sets the policy:
+The watcher never re-tiles when a pane opens (removed in 2.8.1). For display changes, `seance reflow`
+reports and sets the policy:
 
 | mode | behaviour |
 |---|---|
-| `new` (default) | re-tile only for a display arrangement seance has not laid out before. macOS restores window positions itself for a configuration it knows, and that restore is the user's real layout. |
+| `off` (default since 2.8.1) | never touch geometry. Painting, the Claude Code theme sync and the window memory for `seance back` continue. Don't change it unless the user asks |
+| `new` | re-tile only for a display arrangement seance has not laid out before. macOS restores window positions itself for a configuration it knows, and that restore is the user's real layout. |
 | `always` | re-tile on every display change |
-| `off` | never touch geometry (painting and the Claude Code theme sync continue) |
 
-On any change the watcher waits for the geometry to settle before acting, because macOS emits
+In `new` and `always`, the watcher waits for the geometry to settle before acting, because macOS emits
 several transitions while negotiating a newly connected display.
 
 ## Unreadable terminal text

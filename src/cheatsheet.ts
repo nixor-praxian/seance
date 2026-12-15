@@ -23,7 +23,7 @@ Your panes, sorted by repo and painted in each repo's colours. One command lays 
 - \`seance panel\`: the Alfred panel. Every display to scale, every pane in its repo's colour. Click one to focus it. Arrange, saved arrangements, unpin and column widths are buttons there.
 - \`seance focus <repo>\`: raise and focus that repo's first pane.
 - \`seance appearance dark|light|auto\`: pin light or dark (or follow macOS), and repaint everything.
-- \`seance reflow always|new|off\`: what the watcher does when you plug a display in. \`new\` (default) lays out only display setups it hasn't laid out before; \`always\` every time; \`off\` never moves a window.
+- \`seance reflow always|new|off\`: what the watcher does when you plug a display in. \`off\` (default) never moves a window; \`new\` lays out only display setups it hasn't laid out before; \`always\` every time.
 - \`seance screens\`: list displays with the index \`--screen\` uses. The index can change; seance remembers displays by UUID.
 
 ## Sessions
@@ -51,12 +51,9 @@ A leading \`arrange\`, \`place\` or \`org\` narrows the rest of the query, so \`
 
 ## The watcher
 
-\`seance watch --install\` writes a launchd agent and starts it. Every 2 seconds it paints new panes in their repo's colours. When the displays change it waits for them to settle (macOS goes through several steps while it brings a display up), then:
+\`seance watch --install\` writes a launchd agent and starts it. Every 2 seconds it paints new panes in their repo's colours. It never moves a window. Once a minute it remembers where every app's windows are on each display setup, and when you plug in or unplug a display it keeps that layout aside, so \`seance back\` puts the setup back the way it was.
 
-- a display setup it has laid out before is **left alone**: macOS puts windows back itself for a setup it knows, and that is your real layout;
-- a new one gets one \`arrange\`, and is remembered.
-
-It never moves a minimized pane. It also remembers where every app's windows are on each display setup, once a minute, for \`seance back\`. \`seance reflow always|off\` changes how it reacts.
+To have it lay out display setups itself: \`seance reflow new\` lays out a setup it hasn't seen before, once, after the displays settle (macOS goes through several steps while it brings a display up); \`seance reflow always\` lays out every new arrangement. It never moves a minimized pane.
 
 Log: \`~/.config/seance/watcher.log\`. Remove with \`seance watch --uninstall\`. It runs the built CLI, so run \`npm run build\` after changing the source, then \`seance watch --install\` to restart it.
 
@@ -73,7 +70,7 @@ Log: \`~/.config/seance/watcher.log\`. Remove with \`seance watch --uninstall\`.
 ## When it misbehaves
 
 - **A repo landed on the wrong display:** \`s unpin\` in Alfred lists every placed repo, including ones you placed long ago and forgot. Also look for the "share it" warning in \`arrange\`'s output.
-- **Plugging in a display rearranged everything:** the watcher only lays out display setups it hasn't laid out before, so this should happen once per setup. If it keeps happening: \`seance reflow off\`. To undo it: \`seance back\`.
+- **Plugging in a display rearranged everything:** macOS moves windows when the displays change. \`seance back\` puts this setup's windows back the way they were. If seance did it, \`seance reflow\` is set to \`new\` or \`always\`; \`seance reflow off\` stops it.
 - **Windows don't move:** grant Accessibility to the app you run seance from: System Settings > Privacy & Security > Accessibility.
 - **The Alfred keyword does nothing:** re-run \`seance alfred install\`. Alfred runs scripts in a bare environment, and the install points it at a launcher that finds node itself.
 - **Every repo shows up as \`home\`:** \`lsof\` couldn't read the folder (a sandboxed process). Those panes are still laid out, under that name.

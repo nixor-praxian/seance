@@ -119,7 +119,9 @@ export interface SeanceState {
    */
   minContrast?: number;
   /**
-   * How the watcher reacts when the display set changes. Absent = "new".
+   * How the watcher reacts when the display set changes. Absent = "off": it
+   * never moves a window on its own, and `seance back` restores a setup's
+   * remembered windows on request.
    *
    * "new" re-tiles only for a display arrangement it has not laid out before.
    * macOS restores window positions itself when a configuration it knows comes

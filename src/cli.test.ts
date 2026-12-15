@@ -292,11 +292,12 @@ describe("seance CLI (black-box, SEANCE_HOME isolated)", () => {
 
   type ReflowState = { reflowMode?: string; watchReflow?: boolean };
 
-  it("reflow defaults to new and persists every mode", async () => {
+  it("reflow defaults to off and persists every mode", async () => {
     await withSeanceDir(async (dir) => {
       const initial = await runSeance(["reflow"], dir);
       expect(initial.exitCode).toBe(0);
-      expect(initial.stdout).toContain("reflow on display change = new");
+      expect(initial.stdout).toContain("reflow on display change = off");
+      expect(initial.stdout).toContain("seance back");
 
       const off = await runSeance(["reflow", "off"], dir);
       expect(off.stdout).toContain("reflow on display change = off");

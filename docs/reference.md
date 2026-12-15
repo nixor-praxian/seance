@@ -72,7 +72,7 @@ To choose a repo's colours yourself, change `pair` in its `identity` entry in th
 | `seance watch` | Run the watcher in the foreground. `--interval <ms>` sets the poll interval (default 2000). |
 | `seance watch --install` | Install or reinstall the launchd agent `com.seance.watcher` and start it. Refuses to run from a temporary checkout. |
 | `seance watch --uninstall` | Stop and remove the agent. |
-| `seance reflow [always\|new\|off]` | What the watcher does when displays change. `new` (default) lays out only arrangements it hasn't seen. `always` lays out on every change that adds or moves a display. No mode lays out when a display is removed. `off` never moves windows. No argument prints the setting. |
+| `seance reflow [always\|new\|off]` | What the watcher does when displays change. `off` (default) never moves a window; `seance back` puts a display setup's windows back when you ask. `new` lays out only arrangements it hasn't seen. `always` lays out on every change that adds or moves a display. No mode lays out when a display is removed. No argument prints the setting. |
 | `seance panel` | Open the Alfred panel (Alfred 6): every display to scale with each pane in its repo's colour. Click a pane to focus it. Arrange, apply a saved arrangement, unpin a repo or set the column widths from its controls. `panel render`, `panel do <command>` and `panel click <url>` are what the panel calls; they print Alfred UI JSON actions. |
 | `seance alfred install` | Install the Alfred workflow (palette and panel), with your current Node on its `PATH`, and reload it. Re-run it after moving your Node install. |
 | `seance cheatsheet [--alfred]` | Print the cheatsheet, or open it in Alfred. |
@@ -136,7 +136,7 @@ The fields you're most likely to touch:
   "layout": { "minPaneWidth": 320, "maxPaneWidth": 960, "minPaneHeight": 440 },
   "appearance": "dark",
   "minContrast": 4.5,
-  "reflowMode": "new"
+  "reflowMode": "off"
 }
 ```
 

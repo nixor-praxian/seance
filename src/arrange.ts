@@ -333,28 +333,3 @@ export function rememberSetup(
   entries.push([sig, { ...placement }]);
   return Object.fromEntries(entries.slice(-REMEMBERED_SETUPS));
 }
-
-/**
- * The displays to re-tile so new panes join their repo, or undefined when
- * that can't be done without moving a repo the user did not just open a pane
- * for: one whose display changed, or one never placed in this setup. The
- * watcher does nothing in that case rather than rearrange the desk unasked.
- */
-export function retileScope(
-  prev: Record<string, string>,
-  next: Record<string, string>,
-  newRepos: Set<string>,
-  byScreen: Map<string, { repos: string[] }>,
-): Set<string> | undefined {
-  for (const [repo, memo] of Object.entries(next)) {
-    if (newRepos.has(repo)) continue;
-    const onScreen = [...byScreen.values()].some((v) => v.repos.includes(repo));
-    if (!onScreen) continue;
-    if (prev[repo] !== memo) return undefined;
-  }
-  const scope = new Set<string>();
-  for (const [key, { repos }] of byScreen) {
-    if (repos.some((r) => newRepos.has(r))) scope.add(key);
-  }
-  return scope;
-}

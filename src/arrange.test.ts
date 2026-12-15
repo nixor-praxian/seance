@@ -8,7 +8,6 @@ import {
   screenKeyForRect,
   assignFamilies,
   rememberSetup,
-  retileScope,
 } from "./arrange.js";
 import type { PaneBudget, FamilyRequest, FamilyCount } from "./arrange.js";
 import type { PlacementRule, PolicyScreen, Role } from "./policy.js";
@@ -581,35 +580,5 @@ describe("rememberSetup", () => {
     store = rememberSetup(store, "a", { zephyr: "z" });
     expect(Object.keys(store)).toEqual(["b", "a"]);
     expect(store.a).toEqual({ zephyr: "z" });
-  });
-});
-
-describe("retileScope", () => {
-  const byScreen = new Map([
-    ["l", { role: "external.left", repos: ["zephyr", "maple"] }],
-    ["r", { role: "external.right", repos: ["mercury"] }],
-  ]);
-
-  it("re-tiles only the display that receives the new pane", () => {
-    const prev = { zephyr: "external.left", maple: "external.left", mercury: "external.right" };
-    expect(retileScope(prev, prev, new Set(["zephyr"]), byScreen)).toEqual(new Set(["l"]));
-  });
-
-  it("places a brand-new repo without touching the others", () => {
-    const prev = { zephyr: "external.left", mercury: "external.right" };
-    const next = { ...prev, maple: "external.left" };
-    expect(retileScope(prev, next, new Set(["maple"]), byScreen)).toEqual(new Set(["l"]));
-  });
-
-  it("refuses when placing the pane would move another repo", () => {
-    const prev = { zephyr: "external.left", maple: "external.right", mercury: "external.right" };
-    const next = { zephyr: "external.left", maple: "external.left", mercury: "external.right" };
-    expect(retileScope(prev, next, new Set(["zephyr"]), byScreen)).toBeUndefined();
-  });
-
-  it("refuses when an open repo was never placed", () => {
-    const prev = { zephyr: "external.left" };
-    const next = { zephyr: "external.left", maple: "external.left", mercury: "external.right" };
-    expect(retileScope(prev, next, new Set(["zephyr"]), byScreen)).toBeUndefined();
   });
 });

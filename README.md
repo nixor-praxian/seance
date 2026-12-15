@@ -120,15 +120,13 @@ Every command, flag and setting is in the [reference](docs/reference.md).
 
 ## The watcher
 
-`seance watch --install` starts a launchd agent that checks your panes every two seconds. It does five things:
+`seance watch --install` starts a launchd agent that checks your panes every two seconds. It does three things:
 
 - paints a new pane in its repo's colours;
-- lays out a display arrangement it hasn't seen before, after waiting for the screens to settle;
-- leaves a known arrangement alone, so macOS can restore it the way it remembers;
-- takes a rolling `auto` snapshot, so `session restore` works even if you never saved;
-- remembers where every app's windows are on each display setup, so `seance back` can put them back after a display drops out.
+- remembers where every app's windows are on each display setup, and keeps that layout aside when you plug in or unplug a display;
+- takes a rolling `auto` snapshot, so `session restore` works even if you never saved.
 
-It never moves windows while you work, and it never squeezes panes onto fewer screens while a dock is still waking up. If you'd rather it never touched geometry, run `seance reflow off`. Its log is `~/.config/seance/watcher.log`.
+It never moves a window. When you want a display setup back the way it was, run `seance back` (or `s back` in Alfred). If you'd rather it laid out display setups itself, `seance reflow new` lays out the ones it hasn't seen and `seance reflow always` lays out every one. Its log is `~/.config/seance/watcher.log`.
 
 ## The Alfred palette
 
